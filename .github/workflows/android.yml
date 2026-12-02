@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      neural:
+        description: Import the optional ACE-Step weights and generate a real offline draft
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +18,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -49,8 +54,13 @@ jobs:
           pactl set-default-source rico_ci.monitor
           sudo chown "$(id -u)" /dev/kvm
           "$ANDROID_SDK_ROOT/emulator/emulator" -accel-check
+          vm_options=(-memory 3072 -cores 2)
+          if [[ "${{ inputs.neural }}" == 'true' ]]; then
+            echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/rico-ci.avd/config.ini"
+            vm_options=(-memory 7168 -cores 4)
+          fi
           "$ANDROID_SDK_ROOT/emulator/emulator" -avd rico-ci -accel on -no-window -audio pa -gpu swiftshader_indirect \
-            -no-snapshot -no-boot-anim -no-metrics -memory 3072 -cores 2 > build/emulator.log 2>&1 &
+            -no-snapshot -no-boot-anim -no-metrics "${vm_options[@]}" > build/emulator.log 2>&1 &
           timeout 300 bash -c '
             adb wait-for-device
             until [[ "$(timeout 8 adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done
@@ -66,6 +76,10 @@ jobs:
         run: |
           scripts/test-android-project.sh
           python3 scripts/test-android-app.py build/rico-emulator.apk
+      - name: Generate a neural draft inside the installed offline app
+        if: inputs.neural
+        run: |
+          python3 scripts/test-android-neural.py
       - name: Save Android logs
         if: failure() && hashFiles('build/emulator.log') != ''
         run: |
@@ -82,6 +96,8 @@ jobs:
             build/rico-music-studio.apk
             build/android-project-fixture.wav
             build/android-app-*.wav
+            build/android-neural*.wav
+            build/android-neural*.json
             build/emulator.log
             build/android-logcat.txt
           retention-days: 7
