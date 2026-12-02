@@ -34,16 +34,19 @@ def launch():
 
 def screen():
     shell("uiautomator", "dump", DUMP)
-    return list(ET.fromstring(adb("exec-out", "cat", DUMP)).iter("node"))
+    return ET.fromstring(adb("exec-out", "cat", DUMP))
 
 
-def wait_for(label, enabled=False):
+def wait_for(label, enabled=False, rotation=None):
     deadline = time.monotonic() + 45
     nodes = []
     while time.monotonic() < deadline:
         try:
-            nodes = screen()
+            hierarchy = screen()
         except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            continue
+        nodes = list(hierarchy.iter("node"))
+        if rotation is not None and hierarchy.get("rotation") != str(rotation):
             continue
         for node in nodes:
             labels = (node.get("text", "").casefold(), node.get("content-desc", "").casefold())
@@ -112,6 +115,20 @@ def check_recording():
     print("Android permission, recording, non-destructive edit, pad assignment, and arrangement passed.", flush=True)
 
 
+def check_landscape():
+    before = project_state()
+    tap("Easy mode")
+    wait_for("Producer mode")
+    shell("wm", "user-rotation", "lock", "1")
+    wait_for("Arrangement", rotation=1)
+    wait_for("Pan", rotation=1)
+    tap("Beats")
+    wait_for("Pad 1, Recording 1", rotation=1)
+    if project_state() != before:
+        raise AssertionError("Switching to Producer mode in landscape changed the project")
+    print("Android landscape and Producer controls retained the same project.", flush=True)
+
+
 def check_wav(data):
     with wave.open(io.BytesIO(data), "rb") as audio:
         if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 2, 2):
@@ -167,6 +184,7 @@ def main():
         raise AssertionError("The document-picker export differs from the reopened project's preview")
     print("Android 16 launch, groove preview, cold reopen, and document export passed.", flush=True)
     check_recording()
+    check_landscape()
 
 
 if __name__ == "__main__":

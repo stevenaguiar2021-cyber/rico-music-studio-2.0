@@ -2,7 +2,21 @@
 
 Tool check: Linux x86-64 Cloud workspace, Xeon Platinum 8573C, effective CPU quota of 2, 8 GiB cgroup memory ceiling, no /dev/kvm and no connected Samsung tablet. Build toolchain was Temurin 21.0.9+10, Android platform 36 r2, Build Tools 36.0.0, NDK 28.2.13676358, and CMake 3.31.10 for ACE-Step. Tool archives were checked against Android's repository metadata or the publisher's SHA-256.
 
-## Evidence to date
+## Version 0.1.1 on GitHub
+
+The free Ubuntu runner booted an accelerated Android 16 x86-64 emulator. [Verification run](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/runs/46793576916)
+
+- `scripts/test-core.sh` passed 134 audio assertions. A valid 16-bit extensible WAV failed before the parser fix. Post-fix tests verify mono and stereo input, bounds on extension size and valid bits, and rejection of a float subtype.
+- `scripts/test-android-project.sh` passed 12 assertions. The added cases verify bounded project-state reads and healthy project discovery with a second unreadable project present. The damaged file remained byte-identical.
+- `scripts/test-android-app.py` installed and opened the x86-64 development test APK with airplane mode on and Wi-Fi disabled. It generated and completed playback of a groove, force-stopped and reopened the app, and saved through the Android document picker. The saved WAV matched the rendered preview byte for byte.
+- The same UI run granted microphone permission, captured mono 48 kHz PCM16 frames, reversed the clip while preserving the original recording bytes, assigned it to a drum pad, and added it to the arrangement.
+- FFprobe measured the document export at 9.600 seconds, stereo 48 kHz PCM16. FFmpeg measured −19.2 LUFS integrated and −1.1 dBTP. SHA-256: `55f6074bfe30243e9e8455eb5707b746286a399f932ad43916de6b5ac3a343d3`.
+- The same emulator flow also passed with an isolated PulseAudio virtual playback and capture backend. [Virtual audio run](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/runs/46793882736)
+- The ARM64 development download built locally, passed signature and 16 KiB alignment checks, and matched the initial Cloud APK signing certificate. SHA-256: `29a1a6b8617efb2e44613844057cb8fc7985785eed22c1d9960c3d8a46fc9436`.
+
+Earlier GitHub failures came from the runner's missing `sdkmanager`, the test treating an absent package as an error, and case-sensitive matching of the Android document picker's Save control. The workflow provisions checksum-pinned packages directly. These results cover emulator behavior. Physical tablet playback latency, microphone quality, orientation usability, and on-device neural inference remain open.
+
+## Initial Cloud evidence
 
 | Check | Environment and result |
 | --- | --- |

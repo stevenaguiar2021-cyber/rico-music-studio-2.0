@@ -38,6 +38,6 @@ If you unpack the SDK archives manually, point `RICO_BUILD_TOOLS` and `RICO_NDK`
 
 Run `scripts/test-android-project.sh` with ADB connected to a test device to exercise Android's storage and rendering runtime. Set `ANDROID_SERIAL` when multiple devices are connected. The test puts its inputs in an isolated temporary device directory and pulls its WAV to `build/android-project-fixture.wav`.
 
-The [Android verification workflow](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/workflows/android.yml) uses a disposable accelerated Android 16 emulator. Its APKs use a runner-generated test key. For upgrades on your tablet, use the development APK attached to the GitHub release.
+The [Android verification workflow](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/workflows/android.yml) uses a disposable accelerated Android 16 emulator. Its APKs use a runner-generated test key. For upgrades on your tablet, use the development APK linked from the GitHub release.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), [VERIFICATION.md](VERIFICATION.md), [CHECKPOINT.md](CHECKPOINT.md) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
