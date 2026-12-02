@@ -1,0 +1,68 @@
+name: Android verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ANDROID_IMAGE: system-images;android-36;default;x86_64
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Android build and emulator tools
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'emulator' "$ANDROID_IMAGE"
+      - name: Test audio and build signed APKs
+        run: |
+          scripts/test-core.sh
+          scripts/build-apk.sh
+          RICO_DEBUG=1 RICO_ABIS=x86_64 RICO_APK=build/rico-emulator.apk scripts/build-apk.sh
+      - name: Start accelerated Android 16
+        run: |
+          sudo chown "$(id -u)" /dev/kvm
+          "$ANDROID_SDK_ROOT/emulator/emulator" -accel-check
+          echo no | avdmanager create avd --name rico-ci --package "$ANDROID_IMAGE"
+          "$ANDROID_SDK_ROOT/emulator/emulator" -avd rico-ci -accel on -no-window -gpu swiftshader_indirect \
+            -no-snapshot -no-boot-anim -no-metrics -memory 3072 -cores 2 > build/emulator.log 2>&1 &
+          timeout 300 bash -c '
+            adb wait-for-device
+            until [[ "$(timeout 8 adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done
+          '
+          adb shell getprop ro.build.version.sdk
+          adb shell wm size 1200x1920
+          adb shell wm density 240
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+      - name: Exercise project storage and the offline app
+        run: |
+          scripts/test-android-project.sh
+          python3 scripts/test-android-app.py build/rico-emulator.apk
+      - name: Save Android logs
+        if: failure()
+        run: timeout 20 adb logcat -d -b main -b system -b crash > build/android-logcat.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: android-verification
+          path: |
+            build/rico-music-studio.apk
+            build/android-project-fixture.wav
+            build/android-app-*.wav
+            build/emulator.log
+            build/android-logcat.txt
+          retention-days: 7
