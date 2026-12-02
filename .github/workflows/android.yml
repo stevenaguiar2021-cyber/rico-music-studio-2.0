@@ -61,6 +61,7 @@ jobs:
         run: |
           if adb get-state >/dev/null 2>&1; then
             timeout 20 adb logcat -d -b main -b system -b crash > build/android-logcat.txt
+            grep -E 'studio[.]rico|AndroidRuntime|DocumentsUI' build/android-logcat.txt | tail -100 || true
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

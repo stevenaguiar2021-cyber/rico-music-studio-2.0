@@ -39,19 +39,22 @@ def screen():
 
 def wait_for(label, enabled=False):
     deadline = time.monotonic() + 45
+    nodes = []
     while time.monotonic() < deadline:
         try:
             nodes = screen()
         except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             continue
         for node in nodes:
-            if label in (node.get("text"), node.get("content-desc")):
+            labels = (node.get("text", "").casefold(), node.get("content-desc", "").casefold())
+            if label.casefold() in labels:
                 if not enabled or node.get("enabled") == "true":
                     bounds = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
                     if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
                         return bounds
         time.sleep(.25)
-    raise AssertionError(f"Missing visible Android control: {label}")
+    visible = [n.get("text") or n.get("content-desc") for n in nodes]
+    raise AssertionError(f"Missing visible Android control: {label}. Window labels: {[v for v in visible if v]}")
 
 
 def tap(label):
@@ -68,7 +71,45 @@ def project_state():
     directories = shell("run-as", PACKAGE, "ls", "files/projects").splitlines()
     if len(directories) != 1 or not re.fullmatch("[0-9a-f-]{36}", directories[0]):
         raise AssertionError("Expected one project in the fresh app")
-    return json.loads(app_file(f"files/projects/{directories[0]}/project.json"))
+    state = json.loads(app_file(f"files/projects/{directories[0]}/project.json"))
+    return directories[0], state
+
+
+def check_recording():
+    tap("Home")
+    tap("Record Anything")
+    tap("While using the app")
+    tap("Stop recording")
+    wait_for("Sound saved to your project.")
+    project_id, state = project_state()
+    clips = state["clips"]
+    if len(clips) != 1 or clips[0]["name"] != "Recording 1":
+        raise AssertionError("Expected exactly one saved recording")
+    clip = clips[0]
+    original_path = f"files/projects/{project_id}/{clip['source']}.wav"
+    original = app_file(original_path)
+    with wave.open(io.BytesIO(original), "rb") as audio:
+        if (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) != (48000, 1, 2):
+            raise AssertionError("Expected a mono 48 kHz PCM16 recording")
+        if audio.getnframes() == 0:
+            raise AssertionError("Microphone capture did not write samples")
+    tap("Reverse")
+    _, state = project_state()
+    if not state["clips"][0]["reverse"] or app_file(original_path) != original:
+        raise AssertionError("The edit must persist while keeping original recording bytes")
+    tap("Assign to pad")
+    tap("1. Kick")
+    wait_for("Pad 1, Recording 1")
+    _, state = project_state()
+    if state["pads"][0] != clip["id"]:
+        raise AssertionError("The saved recording was not assigned to pad 1")
+    tap("Sound Lab")
+    tap("Add to arrangement")
+    wait_for("Arrangement")
+    _, state = project_state()
+    if not any(region["clip"] == clip["id"] for region in state["regions"]):
+        raise AssertionError("The recording did not reach the arrangement")
+    print("Android permission, recording, non-destructive edit, pad assignment, and arrangement passed.", flush=True)
 
 
 def check_wav(data):
@@ -96,8 +137,9 @@ def main():
     tap("Create Music")
     tap("Pocket groove")
     wait_for("Beat Machine")
+    wait_for("Playback finished.")
     tap("Stop")
-    before = project_state()
+    project_id, before = project_state()
     if not any(before["steps"]):
         raise AssertionError("Groove did not persist a pattern")
     preview = app_file("cache/preview.wav")
@@ -106,7 +148,7 @@ def main():
     shell("am", "force-stop", PACKAGE)
     launch()
     wait_for("First Session")
-    if project_state() != before:
+    if project_state() != (project_id, before):
         raise AssertionError("Project changed across a process restart")
 
     tap("Arrange")
@@ -124,6 +166,7 @@ def main():
     if exported != preview:
         raise AssertionError("The document-picker export differs from the reopened project's preview")
     print("Android 16 launch, groove preview, cold reopen, and document export passed.", flush=True)
+    check_recording()
 
 
 if __name__ == "__main__":
