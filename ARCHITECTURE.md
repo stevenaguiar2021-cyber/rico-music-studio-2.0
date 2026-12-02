@@ -1,5 +1,9 @@
 # Architecture and feasibility
 
+## Samsung test matrix
+
+The target tablet model, installed software and free storage are unknown. Samsung's Galaxy Tab S11 family provides a reference Android 16 configuration with MediaTek Dimensity 9400+ and 12–16 GB RAM. The published Tab A9+ configurations span 4–8 GB RAM, which is useful for planning a lower-memory studio test. Treat both as reference configurations and measure the exact tablet before enabling models. [Galaxy Tab S11 specifications](https://news.samsung.com/us/samsung-unveils-galaxy-tab-s11-series/) · [Galaxy Tab A9+ specifications](https://image-us.samsung.com/SamsungUS/samsungbusiness/pdf/spec-sheets/NCM449612_Tab_A9_B2B_Spec_Sheet_r2Lc.pdf#page=2)
+
 ## Native Android first
 
 API 28 minimum, API 36 target. Java Android Views give the studio platform microphone permission, tablet resizing, TalkBack semantics and Android file pickers in a small APK. A Tone.js and wavesurfer.js WebView would provide a mature browser sequencer and waveform UI but would still require native document and microphone lifecycle integration. Tone.js owns its Web Audio graph, and wavesurfer.js documents full-file decode memory limits. Both keep value for a web application. The studio currently needs one owned graph and one editable source format.

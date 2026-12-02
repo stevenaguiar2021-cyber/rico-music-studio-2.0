@@ -12,6 +12,12 @@ Tool check: Linux x86-64 Cloud workspace, Xeon Platinum 8573C, effective CPU quo
 | Rebuild repeatability | Two consecutive ARM64 builds with identical inputs and the same locally generated signing key were byte-identical. SHA-256: `a5ff5a59e470c1bb36fb8b7de52d868682c9dec4aa6d4ca6ca7732f7b2ce5836`. |
 | Neural ARM64 cross-compile | Pinned upstream `ace-synth` built with the NDK r28c Android toolchain. `file` identified an Android aarch64 ELF with `/system/bin/linker64` and compatibility starting API 28. Native runtime inference is a separate gate. |
 
+## Android 16 runtime and emulator limit
+
+`ANDROID_SERIAL=emulator-5554 scripts/test-android-project.sh` passed eight assertions on the Android 16 x86-64 emulator using its ART, JSONObject and AtomicFile implementations. It created and reopened a project, verified that an edited clip references unchanged source audio, restored the sample pad and arrangement, rendered the mix and decoded the WAV back to identical PCM. FFprobe verified a 9.600-second, stereo 48 kHz PCM16 file. FFmpeg measured −19.1 LUFS integrated and −1.0 dBTP. SHA-256: `678b034aeaa503b52da1661d44e62a9e12f82680d9818af983d627925f2f03f4`.
+
+The APK UI test was blocked during emulator startup. `adb install -r build/rico-emulator.apk` returned `Error: device is still booting.` Android's watchdog then killed `system_server` after a 64-second block in `LockSettingsService.onUserStarting`. This Cloud host has no KVM and the emulator used software CPU emulation. The ART test ran separately from app installation. The permission dialog, microphone I/O, speaker output, UI orientation and Android document picker remain open verification items.
+
 ## Neural workstation run
 
 The pinned, local `ace-synth` CPU process generated 6.000 seconds of stereo 48 kHz PCM16 with no LLM stage. Seed 2417, eight DiT steps, one engine-reported CPU thread, synthetic neo-soul text prompt, three validated GGUF assets. The emulated Android system was booting during this run, so the elapsed time includes concurrent Cloud load.

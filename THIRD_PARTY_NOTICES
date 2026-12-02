@@ -51,8 +51,13 @@ Model feasibility only
   https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF
   Revision 666ac70204440867d8c01ba4b119cc79c95b370a; conversion card declares MIT.
   Included components are ACE-Step DiT, Qwen3 embedding and an Oobleck VAE.
-  A conversion card alone is insufficient to clear each original weight
-  and its redistribution obligations. No model weights ship in this APK.
+  https://huggingface.co/ACE-Step/Ace-Step1.5
+  Revision 19671f406d603126926c1b7e2adc169acbcade22 reports MIT and lists VAE weights.
+  https://huggingface.co/Qwen/Qwen3-Embedding-0.6B
+  Revision 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3 reports Apache-2.0.
+  Full component redistribution review remains open, including exact
+  conversion provenance and bundled instrument assets. No weights ship
+  in this APK.
 
 Workflow references (guidance adapted locally, no installer run)
   addyosmani/agent-skills e997ac5b9a74eab332d5e9793bb38a38c8cfdd74 (MIT).

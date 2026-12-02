@@ -36,4 +36,6 @@ adb install -r build/rico-music-studio.apk
 
 If you unpack the SDK archives manually, point `RICO_BUILD_TOOLS` and `RICO_NDK` at their extracted directories. The build has no package registry phase and can run offline after the platform tools are present. It generates a development key in `build/development.p12` if needed. For stable signed builds, supply `RICO_KEYSTORE`, `RICO_KEY_ALIAS` and `RICO_STORE_PASSWORD` from your own signing configuration. Keep the signing key private and outside source control. To create an emulator build, set `RICO_ABIS='arm64-v8a x86_64'` and `RICO_APK=build/rico-emulator.apk`.
 
+Run `scripts/test-android-project.sh` with ADB connected to a test device to exercise Android's storage and rendering runtime. Set `ANDROID_SERIAL` when multiple devices are connected. The test puts its inputs in an isolated temporary device directory and pulls its WAV to `build/android-project-fixture.wav`.
+
 See [ARCHITECTURE.md](ARCHITECTURE.md), [VERIFICATION.md](VERIFICATION.md), [CHECKPOINT.md](CHECKPOINT.md) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
