@@ -14,7 +14,9 @@ The free Ubuntu runner booted an accelerated Android 16 x86-64 emulator. [Verifi
 - The same emulator flow also passed with an isolated PulseAudio virtual playback and capture backend. [Virtual audio run](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/runs/46793882736)
 - The ARM64 development download built locally, passed signature and 16 KiB alignment checks, and matched the initial Cloud APK signing certificate. SHA-256: `29a1a6b8617efb2e44613844057cb8fc7985785eed22c1d9960c3d8a46fc9436`.
 
-Earlier GitHub failures came from the runner's missing `sdkmanager`, the test treating an absent package as an error, and case-sensitive matching of the Android document picker's Save control. The workflow provisions checksum-pinned packages directly. These results cover emulator behavior. Physical tablet playback latency, microphone quality, orientation usability, and on-device neural inference remain open.
+Earlier GitHub failures came from the runner's missing `sdkmanager`, the test treating an absent package as an error, and case-sensitive matching of the Android document picker's Save control. The workflow provisions checksum-pinned packages directly. These results cover emulator behavior. Physical tablet playback latency, microphone quality, usability, and on-device neural inference remain open.
+
+The latest run repeated the workflow and rotated the emulator into landscape Producer mode. The Pan control was accessible, the custom pad remained available, and the project state matched exactly after rotation. [Landscape and Producer verification](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/runs/46794491343)
 
 ## Initial Cloud evidence
 
