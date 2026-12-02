@@ -84,9 +84,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
     args = parser.parse_args()
-    if shell("getprop", "ro.kernel.qemu") != "1":
+    if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
         raise SystemExit("This test requires a disposable Android emulator.")
-    if "package:" in shell("pm", "path", PACKAGE):
+    if "package:" + PACKAGE in shell("pm", "list", "packages", "--user", "0", PACKAGE).splitlines():
         raise SystemExit("Use a fresh emulator without an existing RICO install.")
     if shell("getprop", "ro.build.version.sdk") != "36":
         raise SystemExit("This smoke test requires Android 16.")
@@ -114,6 +114,15 @@ def main():
     tap("Save WAV")
     tap("Save")
     wait_for("WAV saved.")
+    exports = shell("find", "/storage/emulated/0", "-type", "f", "-name", "'First Session.wav'").splitlines()
+    if len(exports) != 1:
+        raise AssertionError("Expected exactly one First Session.wav in Android shared storage")
+    local_export = Path("build/android-app-export.wav")
+    adb("pull", exports[0], str(local_export))
+    exported = local_export.read_bytes()
+    check_wav(exported)
+    if exported != preview:
+        raise AssertionError("The document-picker export differs from the reopened project's preview")
     print("Android 16 launch, groove preview, cold reopen, and document export passed.", flush=True)
 
 

@@ -4,7 +4,7 @@ An offline Android studio development build for ARM64 tablets. Record or import 
 
 ## Install on a Samsung tablet
 
-1. Save the ARM64 APK to Downloads and open it in **My Files**.
+1. Download the ARM64 APK from the [GitHub releases page](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/releases), save it to Downloads and open it in **My Files**.
 2. If Android asks, enable **Install unknown apps** temporarily for the app opening the APK, then tap **Install**.
 3. Open **RICO Music Studio**. Allow microphone access when you record. WAV import and beat creation work independently of the microphone permission.
 
@@ -37,5 +37,7 @@ adb install -r build/rico-music-studio.apk
 If you unpack the SDK archives manually, point `RICO_BUILD_TOOLS` and `RICO_NDK` at their extracted directories. The build has no package registry phase and can run offline after the platform tools are present. It generates a development key in `build/development.p12` if needed. For stable signed builds, supply `RICO_KEYSTORE`, `RICO_KEY_ALIAS` and `RICO_STORE_PASSWORD` from your own signing configuration. Keep the signing key private and outside source control. To create an emulator build, set `RICO_ABIS='arm64-v8a x86_64'` and `RICO_APK=build/rico-emulator.apk`.
 
 Run `scripts/test-android-project.sh` with ADB connected to a test device to exercise Android's storage and rendering runtime. Set `ANDROID_SERIAL` when multiple devices are connected. The test puts its inputs in an isolated temporary device directory and pulls its WAV to `build/android-project-fixture.wav`.
+
+The [Android verification workflow](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/workflows/android.yml) uses a disposable accelerated Android 16 emulator. Its APKs use a runner-generated test key. For upgrades on your tablet, use the development APK attached to the GitHub release.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md), [VERIFICATION.md](VERIFICATION.md), [CHECKPOINT.md](CHECKPOINT.md) and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
