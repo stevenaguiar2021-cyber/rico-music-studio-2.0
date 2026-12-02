@@ -14,17 +14,22 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      ANDROID_IMAGE: system-images;android-36;default;x86_64
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
       - name: Install Android build and emulator tools
         run: |
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'emulator' "$ANDROID_IMAGE"
+          export ANDROID_SDK_ROOT="$RUNNER_TEMP/rico-sdk"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/rico-avd"
+          {
+            echo "JAVA_HOME=$JAVA_HOME_21_X64"
+            echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+            echo "ANDROID_HOME=$ANDROID_SDK_ROOT"
+            echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
+          } >> "$GITHUB_ENV"
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          scripts/setup-android-ci.sh
       - name: Test audio and build signed APKs
         run: |
           scripts/test-core.sh
@@ -34,7 +39,6 @@ jobs:
         run: |
           sudo chown "$(id -u)" /dev/kvm
           "$ANDROID_SDK_ROOT/emulator/emulator" -accel-check
-          echo no | avdmanager create avd --name rico-ci --package "$ANDROID_IMAGE"
           "$ANDROID_SDK_ROOT/emulator/emulator" -avd rico-ci -accel on -no-window -gpu swiftshader_indirect \
             -no-snapshot -no-boot-anim -no-metrics -memory 3072 -cores 2 > build/emulator.log 2>&1 &
           timeout 300 bash -c '
@@ -53,8 +57,11 @@ jobs:
           scripts/test-android-project.sh
           python3 scripts/test-android-app.py build/rico-emulator.apk
       - name: Save Android logs
-        if: failure()
-        run: timeout 20 adb logcat -d -b main -b system -b crash > build/android-logcat.txt
+        if: failure() && hashFiles('build/emulator.log') != ''
+        run: |
+          if adb get-state >/dev/null 2>&1; then
+            timeout 20 adb logcat -d -b main -b system -b crash > build/android-logcat.txt
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
