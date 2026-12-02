@@ -5,6 +5,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -211,23 +212,35 @@ final class Project {
             return new AtomicFile(new File(directory(id), "project.json"));
         }
 
-        List<Project> list() throws IOException {
+        static final class Catalog {
+            final List<Project> projects = new ArrayList<>();
+            int unreadable;
+        }
+
+        Catalog list() {
+            Catalog catalog = new Catalog();
             File[] dirs = root.listFiles();
-            List<Project> result = new ArrayList<>();
-            if (dirs == null) return result;
+            if (dirs == null) return catalog;
             for (File dir : dirs) {
-                if (dir.isDirectory() && validId(dir.getName()) && state(dir.getName()).getBaseFile().exists()) {
-                    result.add(load(dir.getName()));
+                String id = dir.getName();
+                if (!dir.isDirectory() || !validId(id) || !state(id).getBaseFile().isFile()) continue;
+                try {
+                    catalog.projects.add(load(id));
+                } catch (IOException error) {
+                    catalog.unreadable++;
                 }
             }
-            result.sort((a, b) -> Long.compare(state(b.id).getBaseFile().lastModified(), state(a.id).getBaseFile().lastModified()));
-            return result;
+            catalog.projects.sort((a, b) -> Long.compare(
+                    state(b.id).getBaseFile().lastModified(), state(a.id).getBaseFile().lastModified()));
+            return catalog;
         }
 
         Project load(String id) throws IOException {
-            try {
-                byte[] bytes = state(id).readFully();
-                if (bytes.length > 65536) throw new IOException("Project file exceeds the supported size.");
+            try (FileInputStream input = state(id).openRead()) {
+                long size = input.getChannel().size();
+                if (size > 65536) throw new IOException("Project file exceeds the supported size.");
+                byte[] bytes = new byte[(int) size];
+                new DataInputStream(input).readFully(bytes);
                 return decode(id, new String(bytes, StandardCharsets.UTF_8));
             } catch (JSONException invalid) {
                 throw new IOException("A project could not be opened. Its files are preserved.", invalid);

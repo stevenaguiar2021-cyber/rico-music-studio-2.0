@@ -63,6 +63,24 @@ public final class AndroidProjectTest {
         } catch (org.json.JSONException expected) {
             check(true, "unknown project versions fail without rewriting state");
         }
+        Project damaged = new Project(Project.newId(), "Damaged fixture");
+        store.save(damaged);
+        File damagedFile = new File(new File(store.root, damaged.id), "project.json");
+        byte[] invalid = {0, 1, 2};
+        Files.write(damagedFile.toPath(), invalid);
+        Project.Store.Catalog catalog = store.list();
+        check(catalog.unreadable == 1, "catalog marks one unreadable project");
+        check(catalog.projects.size() == 1 && catalog.projects.get(0).id.equals(reopened.id),
+                "an unreadable project cannot hide healthy projects");
+        check(Arrays.equals(Files.readAllBytes(damagedFile.toPath()), invalid),
+                "catalog leaves unreadable state for recovery");
+        Files.write(damagedFile.toPath(), new byte[65537]);
+        try {
+            store.load(damaged.id);
+            throw new AssertionError("Large project state should be rejected");
+        } catch (java.io.IOException expected) {
+            check(expected.getMessage().contains("supported size"), "project reads enforce the file size bound");
+        }
         System.out.println(assertions + " Android project assertions passed.");
     }
 }

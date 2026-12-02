@@ -33,7 +33,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayDeque;
-import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.Locale;
@@ -89,9 +88,10 @@ public final class MainActivity extends Activity {
             if (Project.validId(id)) {
                 open(store.load(id));
             } else {
-                List<Project> existing = store.list();
-                if (existing.isEmpty()) create("First Session");
-                else open(existing.get(0));
+                Project.Store.Catalog catalog = store.list();
+                if (!catalog.projects.isEmpty()) open(catalog.projects.get(0));
+                else if (catalog.unreadable == 0) create("First Session");
+                else route = "Projects";
             }
         } catch (IOException error) {
             message = error.getMessage();
@@ -527,16 +527,18 @@ public final class MainActivity extends Activity {
             body.addView(button("Rename current project", false, () -> nameDialog("Rename project", project.name,
                     value -> update("Project renamed.", () -> project.name = Project.limitedName(value)))));
         }
-        try {
-            for (Project other : store.list()) {
-                body.addView(button(other.name, project != null && other.id.equals(project.id), () -> {
-                    open(other);
-                    go("Home");
-                    inform("Project opened.");
-                }));
-            }
-        } catch (IOException error) {
-            body.addView(text(error.getMessage(), 15, RED, false));
+        Project.Store.Catalog catalog = store.list();
+        if (catalog.unreadable > 0) {
+            String warning = catalog.unreadable == 1 ? "One project could not be opened."
+                    : catalog.unreadable + " projects could not be opened.";
+            body.addView(text(warning + " Project data is preserved.", 15, RED, false));
+        }
+        for (Project other : catalog.projects) {
+            body.addView(button(other.name, project != null && other.id.equals(project.id), () -> {
+                open(other);
+                go("Home");
+                inform("Project opened.");
+            }));
         }
     }
 
