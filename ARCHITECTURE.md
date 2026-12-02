@@ -38,3 +38,24 @@ Original audio remains immutable. Trim, reverse, fades, linked speed/pitch, gain
 | Basic Pitch / Demucs | TFLite/ONNX transcription assets; source separation | Consider Basic Pitch for Hum to Melody. Demucs reference repo is archived and its Python/PyTorch runtime needs a separate mobile feasibility effort. |
 
 No candidate music or sound library is bundled. The starter kit uses 16 deterministic original synthesized one-shots. Sample licenses and model redistribution require separate intake if added. Runway remains outside the APK.
+
+## Neural probe reproduction
+
+Test with CMake 3.31.10, GCC 14 on the workstation, or NDK r28c on Android. Source and model revisions are in THIRD_PARTY_NOTICES. Download and inspect the two exact source trees separately. Keep models and build trees out of this repository.
+
+```sh
+cmake -S "$ACE_SOURCE" -B ace-host -DGGML_SOURCE_DIR="$GGML_SOURCE" \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF \
+  -DGGML_CPU_KLEIDIAI=OFF -DGGML_BUILD_TESTS=OFF -DGGML_BUILD_EXAMPLES=OFF
+cmake --build ace-host --target ace-synth -j 2
+python3 scripts/neural-probe.py ace-host/ace-synth "$MODELS" ace-results
+
+cmake -S "$ACE_SOURCE" -B ace-android -DGGML_SOURCE_DIR="$GGML_SOURCE" \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DGGML_NATIVE=OFF \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF \
+  -DGGML_CPU_KLEIDIAI=OFF -DGGML_BUILD_TESTS=OFF -DGGML_BUILD_EXAMPLES=OFF
+cmake --build ace-android --target ace-synth -j 2
+```
+
+The workstation fixture runs the diffusion model (DiT) with its embedding and VAE, omitting the optional language-model stage. The model directory should contain only the three named, checksum-verified assets in the probe script. Linux peak RSS is a process measurement. It does not include ordinary filesystem page cache and cannot predict Android residency, throttling, or operator quality.

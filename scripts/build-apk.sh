@@ -10,12 +10,15 @@ ndk="${RICO_NDK:-$ANDROID_SDK_ROOT/ndk/28.2.13676358}"
 host="${RICO_NDK_HOST:-linux-x86_64}"
 bin="$ndk/toolchains/llvm/prebuilt/$host/bin"
 out="build"
-mkdir -p "$out" 
+mkdir -p "$out"
 work=$(mktemp -d "$out/work.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex"
 "$tools/aapt2" compile --dir app/res -o "$work/resources.zip"
-"$tools/aapt2" link -I "$platform" --manifest app/AndroidManifest.xml -o "$work/app.apk" "$work/resources.zip"
+link_options=()
+if [[ "${RICO_DEBUG:-0}" == 1 ]]; then link_options+=(--debug-mode); fi
+"$tools/aapt2" link -I "$platform" --manifest app/AndroidManifest.xml "${link_options[@]}" \
+    -o "$work/app.apk" "$work/resources.zip"
 mapfile -t java_files < <(find app/src -name '*.java' | LC_ALL=C sort)
 javac --release 11 -classpath "$platform" -d "$work/classes" "${java_files[@]}"
 jar --create --file "$work/classes.jar" -C "$work/classes" .
@@ -38,7 +41,8 @@ import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'a') as apk, zipfile.ZipFile(sys.argv[2]) as payload:
     for name in sorted(payload.namelist()):
         if not name.endswith('/'):
-            apk.writestr(name, payload.read(name), compress_type=zipfile.ZIP_STORED)
+            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            apk.writestr(entry, payload.read(name), compress_type=zipfile.ZIP_STORED)
 PY
 "$tools/zipalign" -P 16 -f 4 "$work/app.apk" "$work/aligned.apk"
 key="${RICO_KEYSTORE:-$out/development.p12}"

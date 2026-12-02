@@ -59,3 +59,13 @@ Workflow references (guidance adapted locally, no installer run)
   skills/source-driven-development/SKILL.md and skills/incremental-implementation/SKILL.md.
   obra/superpowers 22f0b463e7a5e579904dd6211a520321035526f7 (MIT).
   skills/systematic-debugging/SKILL.md.
+
+Potential sound libraries (reviewed, no assets adopted)
+  https://github.com/sgossner/VSCO-2-CE
+  440300901dfe9275fd84e0b7763af1f8443ae62e — repository reports CC0-1.0.
+  https://github.com/sgossner/VCSL
+  c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e — CC0 stated in pinned README.
+  https://freesound.org/help/faq/ — uses per-sound licenses including CC0,
+  attribution and noncommercial terms. Verify each original asset.
+  Apply separate sample, loop, preset and SoundFont/SFZ instrument checks
+  before redistribution. Preserve hashes, origin and attribution records.

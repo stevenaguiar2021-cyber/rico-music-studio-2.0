@@ -1,0 +1,34 @@
+# Verification
+
+Tool check: Linux x86-64 Cloud workspace, Xeon Platinum 8573C, effective CPU quota of 2, 8 GiB cgroup memory ceiling, no /dev/kvm and no connected Samsung tablet. Build toolchain was Temurin 21.0.9+10, Android platform 36 r2, Build Tools 36.0.0, NDK 28.2.13676358, and CMake 3.31.10 for ACE-Step. Tool archives were checked against Android's repository metadata or the publisher's SHA-256.
+
+## Evidence to date
+
+| Check | Environment and result |
+| --- | --- |
+| Portable tests | `JAVA_HOME=… scripts/test-core.sh` passed 129 assertions. Checks PCM round-trip, truncated and malformed WAV intake, immutable source data, edits, compressor and echo behavior, swing/frame math, headroom and deterministic starter sounds. |
+| Export fixture | `ffprobe` identified stereo 48 kHz PCM16, duration 8.000 seconds. FFmpeg EBU R128 reported −16.3 LUFS integrated, −3.6 dBTP true peak. This source-code fixture uses the app's renderer primitives. |
+| API and ABI | `aapt2 dump badging` reported API 36 target, API 28 minimum, ARM64 and microphone permission. `apksigner verify` passed. `zipalign -c -P 16 4` passed, and native AAudio diagnostic ELF load segments have 0x4000 alignment. |
+| Rebuild repeatability | Two consecutive ARM64 builds with identical inputs and the same locally generated signing key were byte-identical. SHA-256: `a5ff5a59e470c1bb36fb8b7de52d868682c9dec4aa6d4ca6ca7732f7b2ce5836`. |
+| Neural ARM64 cross-compile | Pinned upstream `ace-synth` built with the NDK r28c Android toolchain. `file` identified an Android aarch64 ELF with `/system/bin/linker64` and compatibility starting API 28. Native runtime inference is a separate gate. |
+
+## Neural workstation run
+
+The pinned, local `ace-synth` CPU process generated 6.000 seconds of stereo 48 kHz PCM16 with no LLM stage. Seed 2417, eight DiT steps, one engine-reported CPU thread, synthetic neo-soul text prompt, three validated GGUF assets. The emulated Android system was booting during this run, so the elapsed time includes concurrent Cloud load.
+
+- 70.094 seconds wall time, 1,888,380 KiB peak process RSS (1.80 GiB), 2,567,276,160 bytes of weights (2.57 GB). Runtime memory and asset size are separate measurements.
+- DiT generation 16.787 seconds, VAE decode 45.118 seconds. The VAE decode was the largest timed stage.
+- FFmpeg confirmed a readable non-silent six-second output. It measured −18.8 LUFS and 0.0 dBTP. Seven samples were at PCM full scale. Musical quality and lyric accuracy were not evaluated.
+- SHA-256 of the demo WAV: `9872f2f47a026270e32581dae4b3ed21377f9c4d160e9f0411e03b374af1ee5a`.
+- Source archive SHA-256: `03be6fb9f19caa80a60df2113d275b0cea0fd197f3d2985a3f9cd8d515213613` for acestep.cpp and `5e9c6bc3f06804d437d1ff4cbc5070593de3f3e0a25bd9dd34029e28e94a4c6d` for GGML. Reproduce using the commands in ARCHITECTURE.md and asset hashes in scripts/neural-probe.py.
+
+## Samsung acceptance workflow
+
+1. Install the provided APK, enable airplane mode, open it and create a Pocket groove. Start and stop transport.
+2. In Sound Lab, decline the microphone request once and exercise WAV import. Then grant microphone access, record a short clap and stop. Verify there is a waveform and that Original audibly plays the recorded source.
+3. Trim and reverse the clap, audition it, undo it, redo it and assign it to a pad. Tap the pad live, toggle a step and play the beat. Place the edit in the arrangement and play the mix.
+4. Force stop the app in Android Settings. Reopen and verify the recording, pad and track placement persisted. Export a WAV using the local Downloads folder and open it from My Files. Check codec, duration, peak and loudness on a trusted decoder if available.
+5. On Home switch to Producer mode and run the device audio check. Copy the device model, Android version and both AAudio stream reports. Repeat with the internal speakers and the output device normally used for production. Burst and buffer length approximate buffering only. Measure end-to-end audio latency with a loopback setup before making latency claims.
+6. Repeat in landscape, with TalkBack and with larger text. Measure completion time and actions for record, assignment, effect audition, undo and export. Test interruptions such as a call or permission revocation. Record any dropped streams, UI stalls, audio glitches, clipping, crashes or data loss.
+
+No physical microphone, musical listening evaluation, tablet timing, power, memory or thermals are certified here.

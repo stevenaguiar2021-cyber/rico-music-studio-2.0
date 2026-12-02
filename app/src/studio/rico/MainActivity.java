@@ -66,7 +66,6 @@ public final class MainActivity extends Activity {
     private boolean destroyed;
     private boolean foreground;
     private int pad;
-    private int revision;
     private AtomicBoolean recording;
     private float[] peaks;
     private String peaksKey;
@@ -135,7 +134,6 @@ public final class MainActivity extends Activity {
         selected = next.clips.isEmpty() ? null : next.clips.get(0).id;
         undo.clear();
         redo.clear();
-        revision++;
         device.stopAll();
         getPreferences(0).edit().putString("project", next.id).apply();
     }
@@ -155,7 +153,6 @@ public final class MainActivity extends Activity {
             if (undo.size() == 32) undo.removeLast();
             undo.push(before);
             redo.clear();
-            revision++;
             inform(notice);
         } catch (IOException error) {
             restore(before);
@@ -180,7 +177,6 @@ public final class MainActivity extends Activity {
             store.save(project);
             from.pop();
             to.push(before);
-            revision++;
             inform(notice);
         } catch (IOException error) {
             restore(before);
@@ -393,11 +389,11 @@ public final class MainActivity extends Activity {
             for (int i = first; i < first + 4; i++) {
                 int index = i;
                 Button hit = button((i + 1) + "  " + soundName(project.pads[i]), pad == i, () -> {
+                    hitPad(index);
                     if (pad != index) {
                         pad = index;
                         render(true);
                     }
-                    hitPad(index);
                 });
                 hit.setContentDescription("Pad " + (i + 1) + ", " + soundName(project.pads[i]));
                 group.addView(hit, weight());
@@ -762,7 +758,6 @@ public final class MainActivity extends Activity {
             if (undo.size() == 32) undo.removeLast();
             undo.push(before);
             redo.clear();
-            revision++;
             selected = id;
             route = "Sound Lab";
             inform("Sound saved to your project.");
@@ -824,12 +819,20 @@ public final class MainActivity extends Activity {
         } else inform("Tap again in time.");
     }
 
+    private static String padKey(Project project, int index) {
+        String id = project.pads[index];
+        if (id.startsWith("kit:")) return id;
+        Audio.Edit edit = project.clip(id).edit;
+        return id + ":" + edit.from + ":" + edit.to + ":" + edit.gain + ":" + edit.speed + ":"
+                + edit.reverse + ":" + edit.fade + ":" + edit.normalize + ":" + edit.warm + ":"
+                + edit.echo + ":" + edit.drive + ":" + edit.compression;
+    }
+
     private void hitPad(int index) {
         String id = project.pads[index];
-        String key = id.startsWith("kit:") ? id : id + "-" + revision;
+        String key = padKey(project, index);
         if (device.hit(key) || !pendingPads.add(key)) return;
         Project current = project;
-        int requestedRevision = revision;
         String snapshot = current.encode();
         worker.execute(() -> {
             try {
@@ -846,7 +849,8 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     pendingPads.remove(key);
                     try {
-                        if (foreground && !destroyed && project == current && requestedRevision == revision) {
+                        if (foreground && !destroyed && project.id.equals(current.id)
+                                && key.equals(padKey(project, index))) {
                             device.loadPad(key, file);
                         }
                     } catch (IOException error) {
