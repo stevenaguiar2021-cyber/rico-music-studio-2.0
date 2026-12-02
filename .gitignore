@@ -2,3 +2,5 @@
 *.jks
 *.keystore
 /local.properties
+
+*.p12

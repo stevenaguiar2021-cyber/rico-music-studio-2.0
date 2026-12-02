@@ -1,0 +1,61 @@
+RICO Music Studio 0.1.0 — upstream intake records
+================================================
+
+The APK contains project source, original synthesized sounds and Android
+platform calls. It does not redistribute compiled libraries from the projects
+below, third-party samples or neural models. The Android SDK, NDK and JDK
+are build tools. Their license terms apply to those tools.
+
+Pinned source review (README, license evidence where available, and selected
+build/API files). Repository SPDX metadata is a discovery signal, not a
+redistribution decision.
+
+ServeurpersoCom/acestep.cpp
+  973517be024ff8b6bbd50e0adc9e308ab2ed71b3 — MIT.
+  https://github.com/ServeurpersoCom/acestep.cpp
+ServeurpersoCom/ggml
+  ef4555b7aede4467a5de803b103615e0a5f30dd8 — MIT, pinned submodule.
+  https://github.com/ServeurpersoCom/ggml
+ace-step/ACE-Step-1.5
+  ca1e85fe9430179831e6bc6be790c332190a3866 — MIT code.
+scragnog/HOT-Step-CPP
+  928753f381f7af15a81ef0bf1ca1eb1619be4d55 — MIT.
+robustini/AceFlow
+  e5a75daeb3adf70e34797ac94797ec404d092fad — license unresolved.
+ACE-Music/awesome-ace-step
+  455c94d47e5dfd2e5c96289251644f00445d1e24 — CC0-1.0.
+google/oboe
+  8ebd38851d4da3150dc16976d1aa5fa9d1efd988 — Apache-2.0.
+sfztools/sfizz
+  f5c6e29f23b8057867c08e88f5f6ac6738baa30b — BSD-2-Clause; archived.
+FluidSynth/fluidsynth
+  5f606c30a5b4ebab2521bf8e9057026af9ad7dcf — LGPL-2.1 family.
+Tonejs/Tone.js
+  b48d2990b92e8c1068ea912a43dd5fd3ac6f64c3 — MIT metadata.
+katspaugh/wavesurfer.js
+  252798567ca23a4f0bdcc919e7a21a189b0b50d5 — BSD-3-Clause.
+FFmpeg/FFmpeg
+  abbe8ec0e51bd005050074d32718faf1ad7cd9af — build-dependent LGPL/GPL terms.
+LMMS/lmms
+  bcd1376259cc9d0d6f52a2fefd7c560326949acd — GPL-2.0 metadata.
+spotify/pedalboard
+  ef2aa99cfd1f3e8fa7b253756036fdbcf229eec6 — GPL-3.0 metadata.
+spotify/basic-pitch
+  fa5997af0a8210982619003269994a1be25eddf3 — Apache-2.0 code.
+facebookresearch/demucs
+  e976d93ecc3865e5757426930257e200846a520a — MIT code; archived.
+SoundTouch
+  https://www.surina.net/soundtouch/ — project site; no revision adopted.
+
+Model feasibility only
+  https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF
+  Revision 666ac70204440867d8c01ba4b119cc79c95b370a; conversion card declares MIT.
+  Included components are ACE-Step DiT, Qwen3 embedding and an Oobleck VAE.
+  A conversion card alone is insufficient to clear each original weight
+  and its redistribution obligations. No model weights ship in this APK.
+
+Workflow references (guidance adapted locally, no installer run)
+  addyosmani/agent-skills e997ac5b9a74eab332d5e9793bb38a38c8cfdd74 (MIT).
+  skills/source-driven-development/SKILL.md and skills/incremental-implementation/SKILL.md.
+  obra/superpowers 22f0b463e7a5e579904dd6211a520321035526f7 (MIT).
+  skills/systematic-debugging/SKILL.md.
