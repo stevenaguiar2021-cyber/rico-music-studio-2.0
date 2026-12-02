@@ -65,16 +65,16 @@ def stage_models(model_dir):
                 path.unlink()
 
 
-def select_decoder():
+def select_decoder(filename):
     ui.tap("Manage models")
     ui.tap("Audio decoder")
     ui.tap("Import file")
     # DocumentsUI opens the last visited folder, or Recents on a fresh installation.
     labels = {node.get("text") for node in ui.screen().iter("node")}
-    if "decoder.gguf" not in labels:
+    if filename not in labels:
         ui.tap("Show roots")
         ui.tap("Downloads")
-    ui.tap("decoder.gguf")
+    ui.tap(filename)
 
 
 def child_rss_kib():
@@ -94,6 +94,17 @@ def child_rss_kib():
     return seen
 
 
+def check_cancellation():
+    initial = ui.project_state()
+    ui.tap("Generate 6-second draft")
+    ui.tap("Generate")
+    ui.tap("Cancel")
+    ui.wait_for("Canceled.")
+    if ui.project_state() != initial:
+        raise AssertionError("Canceling generation changed the saved project")
+    print("Canceled generation with the project intact.", flush=True)
+
+
 def verify_generation():
     before = ui.project_state()[1]
     before_ids = {clip["id"] for clip in before["clips"]}
@@ -102,11 +113,16 @@ def verify_generation():
     ui.tap("Generate")
     peak_rss = 0
     while time.monotonic() - start < 900:
-        peak_rss = max(peak_rss, child_rss_kib())
+        child_rss = child_rss_kib()
+        peak_rss = max(peak_rss, child_rss)
         project, state = ui.project_state()
         new_clips = [clip for clip in state["clips"] if clip["id"] not in before_ids]
         if new_clips:
             break
+        if time.monotonic() - start > 15 and not child_rss:
+            visible = [n.get("text") for n in ui.screen().iter("node")]
+            if "Generate 6-second draft" in visible:
+                raise AssertionError(f"Engine returned without a clip. Android window: {visible}")
         time.sleep(2)
     else:
         visible = [(n.get("text") or n.get("content-desc")) for n in ui.screen().iter("node")]
@@ -158,7 +174,12 @@ def main():
     ui.launch()
     ui.tap("Create Music")
     ui.tap("On-device neural music")
-    select_decoder()
+    ui.shell("touch", "/sdcard/Download/invalid.gguf")
+    select_decoder("invalid.gguf")
+    ui.wait_for("File verification failed. Select the downloaded vae-BF16.gguf.")
+    if "vae-BF16.gguf" in ui.shell("run-as", ui.PACKAGE, "ls", "files/models").splitlines():
+        raise AssertionError("The importer accepted a truncated weight")
+    select_decoder("decoder.gguf")
     # Reopen the neural screen after the asynchronous model import has finished.
     decoder = "files/models/vae-BF16.gguf"
     deadline = time.monotonic() + 150
@@ -172,6 +193,7 @@ def main():
     ui.launch()
     ui.tap("Create Music")
     ui.tap("On-device neural music")
+    check_cancellation()
     verify_generation()
 
 
