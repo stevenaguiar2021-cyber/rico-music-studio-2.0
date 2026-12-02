@@ -37,9 +37,19 @@ jobs:
           RICO_DEBUG=1 RICO_ABIS=x86_64 RICO_APK=build/rico-emulator.apk scripts/build-apk.sh
       - name: Start accelerated Android 16
         run: |
+          if ! command -v pulseaudio >/dev/null || ! command -v pactl >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          fi
+          export PULSE_SERVER="unix:$RUNNER_TEMP/rico-audio.native"
+          pulseaudio -n --daemonize=yes --exit-idle-time=-1 --use-pid-file=no \
+            --load="module-native-protocol-unix socket=$RUNNER_TEMP/rico-audio.native" \
+            --load="module-null-sink sink_name=rico_ci rate=48000 channels=2"
+          pactl set-default-sink rico_ci
+          pactl set-default-source rico_ci.monitor
           sudo chown "$(id -u)" /dev/kvm
           "$ANDROID_SDK_ROOT/emulator/emulator" -accel-check
-          "$ANDROID_SDK_ROOT/emulator/emulator" -avd rico-ci -accel on -no-window -gpu swiftshader_indirect \
+          "$ANDROID_SDK_ROOT/emulator/emulator" -avd rico-ci -accel on -no-window -audio pa -gpu swiftshader_indirect \
             -no-snapshot -no-boot-anim -no-metrics -memory 3072 -cores 2 > build/emulator.log 2>&1 &
           timeout 300 bash -c '
             adb wait-for-device
@@ -61,7 +71,8 @@ jobs:
         run: |
           if adb get-state >/dev/null 2>&1; then
             timeout 20 adb logcat -d -b main -b system -b crash > build/android-logcat.txt
-            grep -E 'studio[.]rico|AndroidRuntime|DocumentsUI' build/android-logcat.txt | tail -100 || true
+            grep -E 'studio[.]rico|FATAL EXCEPTION|DocumentsUI|AudioRecord|audio@.*ranchu' build/android-logcat.txt \
+              | grep -v AccessibilityNodeInfoDumper | cut -c1-500 | tail -100 || true
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
