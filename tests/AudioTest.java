@@ -3,6 +3,8 @@ package studio.rico;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -18,6 +20,20 @@ public final class AudioTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Audio.write(out, input);
         return out.toByteArray();
+    }
+
+    private static byte[] extensiblePcm(byte[] canonical, int channels) {
+        ByteBuffer wav = ByteBuffer.allocate(canonical.length + 24).order(ByteOrder.LITTLE_ENDIAN);
+        wav.put(canonical, 0, 36);
+        wav.putInt(4, wav.capacity() - 8);
+        wav.putInt(16, 40);
+        wav.putShort(20, (short) 0xfffe);
+        wav.putShort((short) 22);
+        wav.putShort((short) 16);
+        wav.putInt(channels == 1 ? 4 : 3);
+        wav.put(new byte[]{1, 0, 0, 0, 0, 0, 16, 0, (byte) 0x80, 0, 0, (byte) 0xaa, 0, 0x38, (byte) 0x9b, 0x71});
+        wav.put(canonical, 36, canonical.length - 36);
+        return wav.array();
     }
 
     private static void rejected(byte[] data, String description) throws IOException {
@@ -52,6 +68,23 @@ public final class AudioTest {
         byte[] splitFrame = encoded.clone();
         splitFrame[40]--;
         rejected(splitFrame, "data block with incomplete stereo frame");
+
+        byte[] extended = extensiblePcm(encoded, 2);
+        Audio.Pcm extendedStereo = Audio.read(new ByteArrayInputStream(extended));
+        check(Arrays.equals(extendedStereo.samples, original.samples) && extendedStereo.channels == 2,
+                "editor-exported extensible PCM keeps both channels");
+        byte[] mono = wav(new Audio.Pcm(48000, 1, new short[]{4, -9}));
+        check(Audio.read(new ByteArrayInputStream(extensiblePcm(mono, 1))).channels == 1,
+                "extensible mono imports");
+        byte[] nonPcmSubtype = extended.clone();
+        nonPcmSubtype[44] = 3;
+        rejected(nonPcmSubtype, "extensible float subtype");
+        byte[] invalidExtension = extended.clone();
+        invalidExtension[36] = 23;
+        rejected(invalidExtension, "extension exceeding chunk size");
+        byte[] invalidBits = extended.clone();
+        invalidBits[38] = 17;
+        rejected(invalidBits, "invalid extensible precision");
 
         Audio.Edit edit = new Audio.Edit();
         edit.from = 250;

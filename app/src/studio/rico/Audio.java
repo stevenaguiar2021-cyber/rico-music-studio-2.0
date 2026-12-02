@@ -44,7 +44,8 @@ final class Audio {
             remaining -= 8;
             if (padded > remaining) throw invalid();
             if (type == 0x666d7420 && rate == 0) {
-                if (count < 16 || le16(in) != 1) throw invalid();
+                if (count < 16) throw invalid();
+                int format = le16(in);
                 channels = le16(in);
                 long hz = size(in);
                 long byteRate = size(in);
@@ -52,8 +53,15 @@ final class Audio {
                 int bits = le16(in);
                 if (channels < 1 || channels > 2 || hz < 8000 || hz > 96000 ||
                         block != channels * 2 || bits != 16 || byteRate != hz * block) throw invalid();
+                int headerSize = 16;
+                if (format == 0xfffe) {
+                    readPcmExtension(in, count);
+                    headerSize = 40;
+                } else if (format != 1) {
+                    throw invalid();
+                }
                 rate = (int) hz;
-                skip(in, padded - 16);
+                skip(in, padded - headerSize);
             } else if (type == 0x64617461 && pcm == null) {
                 if (rate == 0 || count < channels * 2 || count % (channels * 2) != 0 ||
                         count > CLIP_SECONDS * (long) rate * 2 * channels) throw invalid();
@@ -69,7 +77,19 @@ final class Audio {
         return pcm;
     }
 
+    private static void readPcmExtension(DataInputStream in, long count) throws IOException {
+        if (count < 40) throw invalid();
+        int extra = le16(in);
+        int validBits = le16(in);
+        if (extra < 22 || 18 + extra > count || validBits < 1 || validBits > 16) throw invalid();
+        in.readInt(); // Channel mask. Preserve the mono or stereo stream's sample order.
+        // KSDATAFORMAT_SUBTYPE_PCM: 00000001-0000-0010-8000-00aa00389b71.
+        if (size(in) != 1 || le16(in) != 0 || le16(in) != 0x0010 ||
+                in.readLong() != 0x800000aa00389b71L) throw invalid();
+    }
+
     private static void skip(DataInputStream in, long count) throws IOException {
+        if (count == 0) return;
         byte[] buffer = new byte[4096];
         while (count > 0) {
             int length = (int) Math.min(buffer.length, count);
