@@ -8,6 +8,8 @@ Local Linux x86-64, JDK 21, Android API 36, NDK r28c. `scripts/test-core.sh` pas
 
 The signed APK from the public downloads commit was compared with the local copy using `cmp` and `apksigner verify --print-certs`. SHA-256 is `2830f6287c17d4df59edf65c9df81df6032cb0f22cb14a840b1462245e160a50`. The certificate matches v0.1.1. [Download and installation instructions](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/releases/tag/v0.2.0)
 
+An isolated native ARM64 Linux runner executed the APK engine with Android API 28 Bionic and the pinned model bytes. The six-second fixture took 79.459 seconds and reached 1,870,304 KiB peak RSS. Independent ffprobe inspection confirmed stereo 48 kHz PCM16. Seven samples reached full scale. No physical tablet or listening assessment was used for this result. [CI run](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/runs/47121001098) · [WAV](https://raw.githubusercontent.com/stevenaguiar2021-cyber/rico-music-studio-2.0/433829da34e9295a73f7d4bfbb1626d0288ecdc7/v0.2.0/arm64-neural-demo.wav)
+
 ## Version 0.1.1 on GitHub
 
 The free Ubuntu runner booted an accelerated Android 16 x86-64 emulator. [Verification run](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/runs/46793576916)
