@@ -494,6 +494,7 @@ public final class MainActivity extends Activity {
         requestPeaks(clip.id, waveform);
         pair(editor, button("Original", false, () -> previewClip(clip.id, true)),
                 button("Preview edit", true, () -> previewClip(clip.id, false)));
+        if (clip.id.equals(savedDraftId)) editor.addView(button("Make a longer take", false, this::longerTake));
         editor.addView(slider("Trim start", 0, clip.edit.to - 1, clip.edit.from, "‰",
                 value -> update("Start trimmed.", () -> clip.edit.from = value)));
         editor.addView(slider("Trim end", clip.edit.from + 1, 1000, clip.edit.to, "‰",
