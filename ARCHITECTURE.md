@@ -16,21 +16,21 @@ Reference APIs: [AudioRecord](https://developer.android.com/reference/android/me
 
 Each project has a UUID folder under app-private storage, one atomic versioned JSON document and immutable PCM WAV sources identified by generated UUIDs. Each clip references a source and a trim/effect recipe. The optional source reference and effect controls have backward-compatible defaults in version 1. Unknown versions fail open without rewriting the bytes. A split creates two ranges referencing the same source. Arrangement regions reference a clip with a bar offset, pan, level and mute. Shared clip edits affect all regions and pads referencing it. No stored names are used as filesystem paths.
 
-A save writes the source before atomically publishing the new state. A process interruption between these writes can leave an unreferenced original. Undo/redo uses up to 32 serialized project snapshots for the active session; it preserves source files and does not survive an app restart. Uninstalling removes private projects. WAV exports are portable but carry no editing state.
+A save writes the source before atomically publishing the new state. A process interruption between these writes can leave an unreferenced original. Undo/redo uses up to 32 serialized project snapshots for the active session; it preserves source files and does not survive an app restart. Uninstalling removes private projects. Named versions survive process restarts. Project ZIP backups capture current state and its referenced original audio. Restoration validates project structure, entry names, audio format and inflated sizes before publishing a new private project directory.
 
 Current application limits are 32 clips, 12 arrangement regions, 8 bars, 60–180 BPM, 60 seconds per source, and 2 seconds per pad hit. WAV intake supports mono or stereo 16-bit PCM at 8–96 kHz and bounds RIFF size at 24 MB before allocation. Project input, audio processing and export use a background worker except short state commits. Only the selected source waveform is cached. The design target for internal working buffers during a maximum mix is below 100 MiB, excluding Android overhead. It still needs a measured device peak.
 
 ## Audio and controls
 
-The sequencer repeats one 16-step pattern into the arrangement. Absolute frame positions are rounded independently from tempo at 48 kHz, keeping offline frame error within half a frame and avoiding accumulated rounding. Odd steps can be delayed by swing. Pad auditions use SoundPool independently of the rendered sequencer. Playback latency and hardware drift require measurements. There is no managed Java audio callback in the render path.
+The sequencer supports up to eight patterns with per-bar assignment and per-hit velocity. Schema v1 projects migrate to one repeating pattern. Absolute frame positions are rounded independently from tempo at 48 kHz, keeping offline frame error within half a frame and avoiding accumulated rounding. Odd steps can be delayed by swing. Pad auditions use SoundPool independently of the rendered sequencer. Playback latency and hardware drift require measurements. There is no managed Java audio callback in the render path.
 
-Original audio remains immutable. Trim, reverse, fades, linked speed/pitch, gain, warm low-pass blend, saturation, feedback echo and a stereo-linked compressor are rendered in memory. Echo uses a 180 ms circular buffer and 28% feedback. Compression uses a peak envelope, 8 ms attack and 90 ms release. Region mix resampling is linear. Final assembly scales the whole stereo mix to at most 29,000 PCM counts; it does not perform loudness targeting. Export is 48 kHz stereo PCM WAV. Share URIs are read-only and narrowly scoped to generated files.
+Original audio remains immutable. Trim, reverse, fades, linked speed/pitch, gain, warm low-pass blend, saturation, feedback echo and a stereo-linked compressor are rendered in memory. Echo uses a 180 ms circular buffer and 28% feedback. Compression uses a peak envelope, 8 ms attack and 90 ms release. Region mix resampling is linear. Final assembly scales the whole stereo mix to at most 29,000 PCM counts; it does not perform loudness targeting. Audio exports include 48 kHz stereo PCM WAV and FLAC through Android MediaCodec. The MIDI writer exports pattern events with tempo, swing and velocity. Share URIs are read-only and narrowly scoped to generated files.
 
 ## Upstream selection
 
 | Candidate | Useful inherited behavior | Decision |
 | --- | --- | --- |
-| acestep.cpp | C++/GGML CPU/Vulkan engine, DiT-only and LLM paths, WAV output, Termux build script | Probe the pinned CPU CLI out of app. Establish Android ARM64 and tablet feasibility before integrating. |
+| acestep.cpp | C++/GGML CPU/Vulkan engine, DiT-only and LLM paths, WAV output, Termux build script | The APK packages the pinned CPU engine as an extracted native executable. The app runs it in a separate process with optional verified GGUF files. |
 | ACE-Step 1.5 | Reference weights, more complete task support, Python pipeline | Model and quality reference. Python/PyTorch runtime does not fit the tablet app. |
 | HOT-Step-CPP | Desktop application using acestep.cpp and several other engines | Reference for workflows and local inference. Desktop host runtime is wider than current needs. |
 | AceFlow / awesome-ace-step | ACE-Step web orchestration and ecosystem index | AceFlow uses Python and has no observed license metadata. The CC0 index helps discovery. |
@@ -41,7 +41,7 @@ Original audio remains immutable. Trim, reverse, fades, linked speed/pitch, gain
 | LMMS / Pedalboard | Mature desktop sequencing and reusable effects | Desktop C++/Qt or Python/JUCE integration and GPL terms are disproportionate to the current Android slice. |
 | Basic Pitch / Demucs | TFLite/ONNX transcription assets; source separation | Consider Basic Pitch for Hum to Melody. Demucs reference repo is archived and its Python/PyTorch runtime needs a separate mobile feasibility effort. |
 
-No candidate music or sound library is bundled. The starter kit uses 16 deterministic original synthesized one-shots. Sample licenses and model redistribution require separate intake if added. Runway remains outside the APK.
+The APK bundles ACE-Step, ggml and the Sonic time/pitch processor. The three GGUF model files are optional separate imports. The starter kit uses 16 deterministic original synthesized one-shots. Sample licenses and model redistribution require separate intake if added. Runway remains outside the APK.
 
 ## Neural probe reproduction
 

@@ -49,6 +49,10 @@ final class Project {
         int volume = 80;
         int pan;
         boolean muted;
+        boolean solo;
+        boolean loop;
+        int stepOffset;
+        int crossfadeMs = 8;
 
         Region(String clip, int bar) {
             this.clip = clip;
@@ -60,6 +64,7 @@ final class Project {
     String name;
     int tempo = 100;
     int swing;
+    int recordGrid = 1;
     int bars = 4;
     int seed = 2417;
     boolean drumsMuted;
@@ -107,10 +112,17 @@ final class Project {
         return explicit == 0 ? (step % 4 == 0 ? 100 : 77) : explicit;
     }
 
-    static int nearestStep(long elapsedMs, int tempo, int swing) {
+    boolean hasSoloRegions() {
+        for (Region r : regions) if (r.solo) return true;
+        return false;
+    }
+
+    boolean beatAudible() { return !drumsMuted && !hasSoloRegions(); }
+
+    static int nearestStep(long elapsedMs, int tempo, int swing, int stepInterval) {
         long frame = Math.round(elapsedMs * (Audio.RATE / 1000.0));
         int closest = 0;
-        for (int step = 1; step <= 16; step++) {
+        for (int step = stepInterval; step <= 16; step += stepInterval) {
             long last = Audio.stepFrame(closest, tempo, swing);
             long next = Audio.stepFrame(step, tempo, swing);
             if (Math.abs(frame - next) < Math.abs(frame - last)) closest = step;
@@ -173,7 +185,9 @@ final class Project {
             }
             for (Region r : regions) {
                 arrangement.put(new JSONObject().put("clip", r.clip).put("bar", r.bar)
-                        .put("volume", r.volume).put("pan", r.pan).put("muted", r.muted));
+                        .put("volume", r.volume).put("pan", r.pan).put("muted", r.muted)
+                        .put("solo", r.solo).put("loop", r.loop).put("offset", r.stepOffset)
+                        .put("crossfadeMs", r.crossfadeMs));
             }
             for (int i = 0; i < pads.length; i++) {
                 padList.put(pads[i]);
@@ -192,7 +206,7 @@ final class Project {
             }
             for (int index : patternByBar) barOrder.put(index);
             return new JSONObject().put("version", 2).put("patterns", bank).put("barOrder", barOrder).put("name", name).put("tempo", tempo)
-                    .put("swing", swing).put("bars", bars).put("seed", seed).put("drumsMuted", drumsMuted)
+                    .put("swing", swing).put("recordGrid", recordGrid).put("bars", bars).put("seed", seed).put("drumsMuted", drumsMuted)
                     .put("clips", sounds).put("regions", arrangement).put("pads", padList)
                     .put("steps", pattern).toString();
         } catch (JSONException error) {
@@ -207,6 +221,9 @@ final class Project {
         Project project = new Project(id, limitedName(root.getString("name")));
         project.tempo = range(root.getInt("tempo"), 60, 180);
         project.swing = range(root.getInt("swing"), 0, 60);
+        project.recordGrid = root.optInt("recordGrid", 1);
+        if (project.recordGrid != 1 && project.recordGrid != 2 && project.recordGrid != 4)
+            throw new JSONException("Invalid finger drumming grid");
         project.bars = range(root.getInt("bars"), 1, MAX_BARS);
         project.seed = root.getInt("seed");
         project.drumsMuted = root.getBoolean("drumsMuted");
@@ -246,6 +263,10 @@ final class Project {
             r.volume = range(item.getInt("volume"), 0, 100);
             r.pan = range(item.getInt("pan"), -100, 100);
             r.muted = item.getBoolean("muted");
+            r.solo = item.optBoolean("solo", false);
+            r.loop = item.optBoolean("loop", false);
+            r.stepOffset = range(item.optInt("offset", 0), 0, 15);
+            r.crossfadeMs = range(item.optInt("crossfadeMs", 8), 0, 200);
             project.regions.add(r);
         }
         JSONArray pads = root.getJSONArray("pads"), steps = root.getJSONArray("steps");
@@ -381,7 +402,8 @@ final class Project {
             int frames = Audio.stepFrame(project.bars * 16, project.tempo, project.swing);
             float[] mix = new float[frames * 2];
             Map<String, Audio.Pcm> padAudio = new HashMap<>();
-            if (!project.drumsMuted) {
+            boolean solo = project.hasSoloRegions();
+            if (!project.drumsMuted && !solo) {
                 for (int pad = 0; pad < 16; pad++) {
                     boolean used = false;
                     for (int bar = 0; bar < project.bars; bar++) used |= project.stepsAtBar(bar)[pad] != 0;
@@ -418,13 +440,26 @@ final class Project {
                 }
             }
             for (Region r : project.regions) {
-                if (r.muted) continue;
+                if (r.muted || (solo && !r.solo)) continue;
                 Audio.Pcm source = sound(project, r.clip);
-                int offset = Audio.stepFrame(r.bar * 16, project.tempo, project.swing);
+                int offset = Audio.stepFrame(r.bar * 16 + r.stepOffset, project.tempo, project.swing);
                 float volume = r.volume / 100f;
-                Audio.layer(mix, source, offset, frames - offset,
-                        volume * (1 - Math.max(0, r.pan) / 100f),
-                        volume * (1 - Math.max(0, -r.pan) / 100f));
+                float left = volume * (1 - Math.max(0, r.pan) / 100f);
+                float right = volume * (1 - Math.max(0, -r.pan) / 100f);
+                if (!r.loop) {
+                    Audio.layer(mix, source, offset, frames - offset, left, right);
+                    continue;
+                }
+                int length = (int) ((long) source.frames() * Audio.RATE / source.rate);
+                if (length == 0) continue;
+                // Overlap repeated tails and heads. Limiting overlap to half the source guarantees
+                // that at most two iterations contribute to any output frame.
+                int overlap = Math.min(length / 2, r.crossfadeMs * Audio.RATE / 1000);
+                int period = length - overlap;
+                for (int start = offset; start < frames; start += period) {
+                    Audio.layer(mix, source, start, frames - start, left, right,
+                            start == offset ? 0 : overlap, overlap);
+                }
             }
             return Audio.finish(mix);
         }

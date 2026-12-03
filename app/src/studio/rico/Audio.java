@@ -398,11 +398,19 @@ final class Audio {
     }
 
     static void layer(float[] destination, Pcm source, int offset, int maxFrames, float left, float right) {
+        layer(destination, source, offset, maxFrames, left, right, 0, 0);
+    }
+
+    static void layer(float[] destination, Pcm source, int offset, int maxFrames, float left, float right,
+                      int fadeInFrames, int fadeOutFrames) {
         long sourceFrames = (long) source.frames() * RATE / source.rate;
         int frames = (int) Math.min(Math.min(maxFrames, destination.length / 2 - offset), sourceFrames);
         int tail = sourceFrames > frames ? Math.max(1, Math.min(RATE / 125, frames / 2)) : 0;
         for (int i = 0; i < frames; i++) {
             float cutoff = tail == 0 ? 1 : Math.min(1, (frames - 1 - i) / (float) tail);
+            if (fadeInFrames > 0 && i < fadeInFrames) cutoff *= i / (float) fadeInFrames;
+            if (fadeOutFrames > 0 && sourceFrames - i <= fadeOutFrames)
+                cutoff *= (sourceFrames - i) / (float) fadeOutFrames;
             long position = (long) i * source.rate;
             int index = (int) (position / RATE);
             int next = Math.min(source.frames() - 1, index + 1);
