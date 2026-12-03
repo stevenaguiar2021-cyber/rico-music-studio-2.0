@@ -25,8 +25,8 @@ curl --fail --silent --show-error --location --retry 2 --max-time 300 \
     https://dl.google.com/android/repository/sys-img/android/arm64-v8a-28_r02.zip \
     -o "$work/system.zip"
 echo "86844d2edf6ba7c7f11261f6be3fb37788c985cfcf3b8924cfe9f57a1ccbc0a9  $work/system.zip" | sha256sum -c -
-unzip -p "$work/system.zip" arm64-v8a/system.img | dd of="$work/system.img" bs=1M iflag=fullblock conv=sparse status=none
-# The emulator image contains ext4. Handle both system-as-root and /system mount layouts.
+python3 "$repo/scripts/test-arm64-system-partition.py" "$work/system.zip" "$work/system.img"
+# Handle both system-as-root and /system mount layouts.
 prefix=/system
 if ! debugfs -R 'stat /system/bin/linker64' "$work/system.img" 2>/dev/null | grep 'Inode:' >/dev/null; then
     prefix=
