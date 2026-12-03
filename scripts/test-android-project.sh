@@ -12,7 +12,7 @@ work=$(mktemp -d build/project-test.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex"
 javac --release 11 -classpath "$platform" -d "$work/classes" \
-    app/src/sonic/Sonic.java app/src/studio/rico/{Audio,Project,SavedItems,FinishingFlac}.java tests/AndroidProjectTest.java tests/FinishingFlacTest.java
+    app/src/sonic/Sonic.java app/src/studio/rico/{Audio,Project,ProjectArchive,SavedItems,FinishingFlac}.java tests/AndroidProjectTest.java tests/FinishingFlacTest.java
 jar --create --file "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --release --min-api 28 --lib "$platform" --output "$work/dex" "$work/classes.jar"
 device_dir=$("$adb" shell 'mktemp -d /data/local/tmp/rico-test.XXXXXX' | tr -d '\r')
@@ -24,4 +24,6 @@ trap '"$adb" shell rm -rf "$device_dir"; rm -rf "$work"' EXIT
 "$adb" push "$work/dex/classes.dex" "$device_dir/test.dex"
 "$adb" shell dalvikvm -cp "$device_dir/test.dex" studio.rico.AndroidProjectTest "$device_dir"
 "$adb" pull "$device_dir/android-mix.wav" build/android-project-fixture.wav
-"$adb" shell dalvikvm -cp "$device_dir/test.dex" studio.rico.FinishingFlacTest "$device_dir"
+# MediaCodec and SystemClock require native Android framework registration.
+"$adb" shell chmod 444 "$device_dir/test.dex"
+"$adb" shell "CLASSPATH=$device_dir/test.dex app_process /system/bin studio.rico.FinishingFlacTest $device_dir"
