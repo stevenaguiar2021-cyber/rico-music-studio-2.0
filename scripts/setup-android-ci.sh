@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${ANDROID_SDK_ROOT:?Set an empty CI SDK directory}"
-: "${ANDROID_AVD_HOME:?Set a CI AVD directory}"
-mkdir -p "$ANDROID_SDK_ROOT" "$ANDROID_AVD_HOME/rico-ci.avd"
+case ${1:-full} in
+    build-only) ;;
+    full) : "${ANDROID_AVD_HOME:?Set a CI AVD directory}" ;;
+    *) echo "Use build-only or full" >&2; exit 2 ;;
+esac
+mkdir -p "$ANDROID_SDK_ROOT"
 downloads=$(mktemp -d)
 trap 'rm -rf "$downloads"' EXIT
 
@@ -26,6 +30,8 @@ mv "$ANDROID_SDK_ROOT/build-tools/android-16" "$ANDROID_SDK_ROOT/build-tools/36.
 install_archive android-ndk-r28c-linux.zip a7b54a5de87fecd125a17d54f73c446199e72a64 "$ANDROID_SDK_ROOT"
 mkdir -p "$ANDROID_SDK_ROOT/ndk"
 mv "$ANDROID_SDK_ROOT/android-ndk-r28c" "$ANDROID_SDK_ROOT/ndk/28.2.13676358"
+if [[ ${1:-full} == build-only ]]; then exit 0; fi
+mkdir -p "$ANDROID_AVD_HOME/rico-ci.avd"
 install_archive platform-tools_r37.0.3-linux.zip e1579b288a7ae4e9bc28dedec6a154d78b3c04ed "$ANDROID_SDK_ROOT"
 install_archive emulator-linux_x64-16970787.zip 5f7314368fc6c05c937f6991bb4106214dc389e7 "$ANDROID_SDK_ROOT"
 install_archive sys-img/android/x86_64-36_r02.zip 829c076e8ff448a336097ae25a355b495ba36e2c \

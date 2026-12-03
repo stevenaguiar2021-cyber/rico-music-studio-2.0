@@ -1,0 +1,55 @@
+name: ARM64 neural audio verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build the signed ARM64 application
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64" ANDROID_SDK_ROOT="$RUNNER_TEMP/rico-sdk"
+          scripts/setup-android-ci.sh build-only
+          scripts/build-apk.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: arm64-probe-apk
+          path: build/rico-music-studio.apk
+          if-no-files-found: error
+          retention-days: 2
+  measure:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch APK and pinned public model files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name arm64-probe-apk --dir "$RUNNER_TEMP/apk"
+          mkdir -p "$RUNNER_TEMP/models"
+          for name in acestep-v15-turbo-Q4_K_M.gguf Qwen3-Embedding-0.6B-Q8_0.gguf vae-BF16.gguf; do
+            curl --fail --silent --show-error --location --retry 3 --max-time 420 \
+              "https://huggingface.co/Serveurperso/ACE-Step-1.5-GGUF/resolve/666ac70204440867d8c01ba4b119cc79c95b370a/$name" \
+              --output "$RUNNER_TEMP/models/$name"
+          done
+      - name: Exercise packaged engine with Bionic and networking isolated
+        run: scripts/test-arm64-bionic.sh "$RUNNER_TEMP/apk/rico-music-studio.apk" "$RUNNER_TEMP/models" build/arm64-verified
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: arm64-neural-measurements
+          path: build/arm64-verified/
+          retention-days: 7
