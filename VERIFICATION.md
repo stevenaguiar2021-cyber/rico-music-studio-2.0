@@ -6,6 +6,8 @@ Tool check: Linux x86-64 Cloud workspace, Xeon Platinum 8573C, effective CPU quo
 
 `scripts/test-core.sh` passed 146 audio assertions, MIDI checks and model import tests. `scripts/build-apk.sh` produced a signed, 16 KiB-aligned ARM64 APK. Android Build Tools confirmed the launcher label “GPT Music Studio”, package `studio.gpt.music`, and provider `studio.gpt.music.exports`. The public download matched the local APK byte-for-byte and passed signature verification. SHA-256: `c1ed08494295b3fccb00baca8eeed9277436bbab0bdd6da7688eeb3ae2d199f2`. [Release](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/releases/tag/v0.2.1)
 
+On an Android 16 x86-64 emulator, a separately signed legacy app with the original RICO package and provider was installed first. GPT Music Studio then installed, recorded, reopened a project and exported WAV and FLAC. Both package paths were present and the legacy app launched again with its project directory intact. [Side-by-side verification](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/runs/47222379340)
+
 ## Version 0.2.0 integrated ARM64 preview
 
 Local Linux x86-64, JDK 21, Android API 36, NDK r28c. `scripts/test-core.sh` passed 146 audio assertions, independently parsed MIDI timing, velocity and duration, and validated model import, invalid digests, interruption and cancellation. `scripts/build-apk.sh` completed v3 signing and 16 KiB alignment verification. The extracted ARM64 engine requests Android linker64 and has 16 KiB aligned LOAD segments.
