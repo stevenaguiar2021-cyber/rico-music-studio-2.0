@@ -1,10 +1,10 @@
-RICO Music Studio 0.1.1 — upstream intake records
+RICO Music Studio 0.2.0 — upstream intake records
 ================================================
 
-The APK contains project source, original synthesized sounds and Android
-platform calls. It does not redistribute compiled libraries from the projects
-below, third-party samples or neural models. The Android SDK, NDK and JDK
-are build tools. Their license terms apply to those tools.
+The APK includes the pinned CPU synthesizer, its ggml backend, yyjson,
+minimp3 and the Android NDK static runtime. Notices are included under
+assets/licenses in the APK. Weights are imported separately. Starter sounds
+are original synthesized audio. The remaining sources are evaluation records.
 
 Pinned source review (README, license evidence where available, and selected
 build/API files). Repository SPDX metadata is a discovery signal, not a
@@ -74,3 +74,8 @@ Potential sound libraries (reviewed, no assets adopted)
   attribution and noncommercial terms. Verify each original asset.
   Apply separate sample, loop, preset and SoundFont/SFZ instrument checks
   before redistribution. Preserve hashes, origin and attribution records.
+
+Time stretching
+  waywardgeek/sonic b93885dcb70aae50c6f76b0fe4e0868f029a077e
+  Sonic.java copyright (c) 2010, 2011 Bill Cox. Apache License 2.0.
+  Full license is included as res/raw/sonic_license.txt.

@@ -7,7 +7,9 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Arrays;
 import java.util.Random;
+import sonic.Sonic;
 
 final class Audio {
     static final int RATE = 48000;
@@ -139,6 +141,10 @@ final class Audio {
         int to = 1000;
         int gain = 100;
         int speed = 100;
+        int tempoPercent = 100;
+        int pitchSemitones;
+        int gate;
+        int reverb;
         boolean reverse;
         boolean fade;
         boolean normalize;
@@ -153,6 +159,10 @@ final class Audio {
             result.to = to;
             result.gain = gain;
             result.speed = speed;
+            result.tempoPercent = tempoPercent;
+            result.pitchSemitones = pitchSemitones;
+            result.gate = gate;
+            result.reverb = reverb;
             result.reverse = reverse;
             result.fade = fade;
             result.normalize = normalize;
@@ -201,10 +211,121 @@ final class Audio {
                 output[i * channels + c] = sample(value * gain * envelope);
             }
         }
+        if (edit.gate > 0) reduceBetweenNotes(output, source.rate, channels, edit.gate);
+        if (edit.tempoPercent != 100 || edit.pitchSemitones != 0) {
+            output = stretch(output, source.rate, channels, edit.tempoPercent, edit.pitchSemitones);
+        }
+        if (edit.reverb > 0) room(output, source.rate, channels, edit.reverb);
         if (edit.echo > 0 || edit.drive > 0 || edit.compression > 0) {
             effects(output, source.rate, channels, edit);
         }
         return new Pcm(source.rate, channels, output);
+    }
+
+    private static short[] stretch(short[] samples, int rate, int channels, int tempo, int pitch) {
+        Sonic stream = new Sonic(rate, channels);
+        stream.setSpeed(tempo / 100f);
+        stream.setPitch((float) Math.pow(2, pitch / 12.0));
+        int inputFrames = samples.length / channels;
+        int target = Math.max(1, (int) Math.min(rate * (long) CLIP_SECONDS,
+                Math.round(inputFrames * 100.0 / tempo)));
+        int chunk = 4096;
+        short[] block = new short[chunk * channels];
+        short[] output = new short[target * channels];
+        int offset = 0;
+        int written = 0;
+        while (offset < inputFrames && written < target) {
+            int count = Math.min(chunk, inputFrames - offset);
+            System.arraycopy(samples, offset * channels, block, 0, count * channels);
+            stream.writeShortToStream(block, count);
+            offset += count;
+            if (offset == inputFrames) stream.flushStream();
+            while (stream.samplesAvailable() > 0 && written < target) {
+                int got = stream.readShortFromStream(block, Math.min(chunk, target - written));
+                System.arraycopy(block, 0, output, written * channels, got * channels);
+                written += got;
+            }
+        }
+        return written == target ? output : Arrays.copyOf(output, Math.max(1, written) * channels);
+    }
+
+    // A stereo-linked downward expander attenuates quiet passages between louder events.
+    private static void reduceBetweenNotes(short[] pcm, int rate, int channels, int intensity) {
+        double threshold = 32768 * Math.pow(10, (-58 + intensity * .28) / 20);
+        double floor = Math.pow(10, -.24 * intensity / 20);
+        double fall = Math.exp(-1.0 / (.045 * rate));
+        double riseGain = 1 - Math.exp(-1.0 / (.001 * rate));
+        double fallGain = 1 - Math.exp(-1.0 / (.025 * rate));
+        double envelope = 0;
+        double gain = 1;
+        for (int i = 0; i < pcm.length; i += channels) {
+            int peak = Math.max(Math.abs((int) pcm[i]), Math.abs((int) pcm[i + channels - 1]));
+            envelope = Math.max(peak, envelope * fall);
+            double target = Math.max(floor, Math.min(1, envelope / threshold));
+            gain += (target - gain) * (target > gain ? riseGain : fallGain);
+            for (int c = 0; c < channels; c++) pcm[i + c] = sample(pcm[i + c] * gain);
+        }
+    }
+
+    // Four parallel damped comb filters with decorrelated stereo tap lengths.
+    // Keep the clip duration fixed and taper the return at its boundary.
+    private static void room(short[] pcm, int rate, int channels, int amount) {
+        double[] times = {.0297, .0371, .0411, .0437};
+        double wet = amount / 100.0 * .42;
+        for (int c = 0; c < channels; c++) {
+            float[][] lines = new float[times.length][];
+            float[] smooth = new float[times.length];
+            int[] cursor = new int[times.length];
+            for (int k = 0; k < lines.length; k++)
+                lines[k] = new float[(int) Math.round(rate * (times[k] + c * .00073))];
+            int frames = pcm.length / channels;
+            for (int i = 0; i < frames; i++) {
+                int slot = i * channels + c;
+                short dry = pcm[slot];
+                double reflected = 0;
+                for (int k = 0; k < lines.length; k++) {
+                    float tap = lines[k][cursor[k]];
+                    smooth[k] += .65f * (tap - smooth[k]);
+                    lines[k][cursor[k]] = dry + .68f * smooth[k];
+                    if (++cursor[k] == lines[k].length) cursor[k] = 0;
+                    reflected += tap;
+                }
+                double tail = Math.min(1, (frames - i - 1) / (rate * .01));
+                pcm[slot] = sample(dry * (1 - wet * .3) + reflected * .20 * wet * tail);
+            }
+        }
+    }
+
+    // Return edit coordinates on the original recording. Five-millisecond windows
+    // detect new attacks following a quieter passage; spacing avoids repeated cuts
+    // within one drum hit. Opposite-phase stereo must still register as a hit.
+    static int[] chopPoints(Pcm pcm, Edit edit) {
+        int start = (int) (pcm.frames() * (long) edit.from / 1000);
+        int end = (int) (pcm.frames() * (long) edit.to / 1000);
+        int window = Math.max(1, pcm.rate / 200);
+        int minGap = pcm.rate / 12;
+        int[] points = new int[17];
+        int used = 1;
+        points[0] = edit.from;
+        int previous = start;
+        double baseline = 0;
+        for (int frame = start; frame + window <= end && used < points.length - 1; frame += window) {
+            double power = 0;
+            for (int i = frame * pcm.channels; i < (frame + window) * pcm.channels; i++)
+                power += (double) pcm.samples[i] * pcm.samples[i];
+            double level = Math.sqrt(power / (window * pcm.channels));
+            if (level > Math.max(180, baseline * 2.6) && frame - previous >= minGap &&
+                    end - frame >= minGap / 2) {
+                int coordinate = (int) Math.round(1000.0 * frame / pcm.frames());
+                if (coordinate > points[used - 1] && coordinate < edit.to) {
+                    points[used++] = coordinate;
+                    previous = frame;
+                }
+            }
+            baseline += (level - baseline) * (level > baseline ? .65 : .09);
+        }
+        points[used++] = edit.to;
+        return Arrays.copyOf(points, used);
     }
 
     private static void effects(short[] pcm, int rate, int channels, Edit edit) {

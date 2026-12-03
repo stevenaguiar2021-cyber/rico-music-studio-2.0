@@ -12,6 +12,73 @@ public final class AndroidProjectTest {
         if (!condition) throw new AssertionError(description);
     }
 
+    private static void checkPatternWorkflow(Project.Store store) throws Exception {
+        Project project = new Project(Project.newId(), "Pattern fixture");
+        project.bars = 3;
+        check(Project.nearestStep(0, 120, 0) == 0 && Project.nearestStep(132, 120, 0) == 1 &&
+                Project.nearestStep(1990, 120, 0) == 0, "finger drumming quantizes to the nearest loop step");
+        check(Project.nearestStep(67, 120, 0) == 1 && Project.nearestStep(67, 120, 60) == 0,
+                "finger drumming quantization follows the swung grid");
+        project.steps[0] = 1;
+        org.json.JSONObject legacy = new org.json.JSONObject(project.encode()).put("version", 1);
+        legacy.remove("patterns");
+        legacy.remove("barOrder");
+        Project migrated = Project.decode(project.id, legacy.toString());
+        check(Arrays.equals(store.mix(migrated).samples, store.mix(project).samples),
+                "version one keeps its repeated pattern and gain");
+
+        project.duplicatePattern(1, false);
+        check(project.patternByBar[1] == 1 && project.patternByBar[0] == 0,
+                "duplication assigns only the selected bar");
+        project.stepsAtBar(1)[0] = 0;
+        project.stepsAtBar(1)[1] = 1 << 8;
+        project.patternAt(1).velocities[1][8] = 20;
+        check(project.stepsAtBar(0)[0] == 1 && project.stepsAtBar(2)[1] == 0,
+                "edits to a copied pattern cannot change the original");
+        Audio.Pcm soft = store.mix(project);
+        int start = Audio.stepFrame(16, project.tempo, project.swing) * 2;
+        int hit = Audio.stepFrame(24, project.tempo, project.swing) * 2;
+        int end = Audio.stepFrame(32, project.tempo, project.swing) * 2;
+        check(peak(soft.samples, start, hit) == 0 && peak(soft.samples, hit, end) > 0,
+                "only the assigned second-bar hit sounds");
+        project.patternAt(1).velocities[1][8] = 100;
+        Audio.Pcm loud = store.mix(project);
+        check(peak(loud.samples, hit, end) >= 4 * peak(soft.samples, hit, end),
+                "raising a hit's velocity changes the rendered level");
+        project.patternByBar[2] = 1;
+        project.duplicatePattern(2, true);
+        check(!Arrays.equals(project.stepsAtBar(1), project.stepsAtBar(2)) &&
+                project.velocityAt(2, 1, 8) == 100, "variation keeps velocities and edits a copied offbeat");
+        Audio.Edit effects = new Audio.Edit();
+        effects.tempoPercent = 82;
+        effects.pitchSemitones = -4;
+        effects.reverb = 20;
+        effects.gate = 13;
+        project.clips.add(new Project.Clip(Project.newId(), "Sound preset", effects));
+        Project restored = Project.decode(project.id, project.encode());
+        Audio.Edit reopenedEffects = restored.clips.get(0).edit;
+        check(reopenedEffects.tempoPercent == 82 && reopenedEffects.pitchSemitones == -4 &&
+                reopenedEffects.reverb == 20 && reopenedEffects.gate == 13,
+                "independent tempo, pitch, reverb and gate persist");
+        check(Arrays.equals(store.mix(project).samples, store.mix(restored).samples),
+                "pattern order, velocities and arrangement render identically after reopening");
+
+        org.json.JSONObject corrupt = new org.json.JSONObject(project.encode());
+        corrupt.getJSONArray("barOrder").put(1, 99);
+        try {
+            Project.decode(project.id, corrupt.toString());
+            throw new AssertionError("Missing pattern should fail");
+        } catch (org.json.JSONException expected) {
+            check(true, "a nonexistent arrangement pattern is rejected");
+        }
+    }
+
+    private static int peak(short[] samples, int first, int limit) {
+        int peak = 0;
+        for (int i = first; i < limit; i++) peak = Math.max(peak, Math.abs((int) samples[i]));
+        return peak;
+    }
+
     public static void main(String[] args) throws Exception {
         File output = new File(args[0]);
         Project.Store store = new Project.Store(new File(output, "projects"));
@@ -57,8 +124,19 @@ public final class AndroidProjectTest {
                     "Android writer and decoder round trip");
         }
 
+        SavedItems collection = new SavedItems(new File(output, "personal"));
+        collection.add("Snare / bright", out -> Audio.write(out, renderedEdit));
+        check(collection.list().size() == 1 && collection.list().get(0).name.equals("Snare / bright"),
+                "personal sound retains its display name");
+        check(Arrays.equals(renderedEdit.samples, SavedItems.readSound(collection.list().get(0)).samples),
+                "personal library round trips rendered edits");
         try {
-            Project.decode(reopened.id, reopened.encode().replace("\"version\":1", "\"version\":999"));
+            collection.add("Interrupted", out -> { throw new java.io.IOException("fixture"); });
+        } catch (java.io.IOException expected) { }
+        check(collection.list().size() == 1, "interrupted library writes stay unpublished");
+        checkPatternWorkflow(store);
+        try {
+            Project.decode(reopened.id, new org.json.JSONObject(reopened.encode()).put("version", 999).toString());
             throw new AssertionError("Unknown project version should fail");
         } catch (org.json.JSONException expected) {
             check(true, "unknown project versions fail without rewriting state");

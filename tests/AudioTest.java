@@ -46,6 +46,71 @@ public final class AudioTest {
         check(rejected, description);
     }
 
+    private static double frequency(Audio.Pcm audio, int channel) {
+        int begin = audio.frames() / 4;
+        int end = audio.frames() * 3 / 4;
+        int crossings = 0;
+        for (int frame = begin + 1; frame < end; frame++) {
+            int slot = frame * audio.channels + channel;
+            if (audio.samples[slot] > 0 && audio.samples[slot - audio.channels] <= 0) crossings++;
+        }
+        return crossings * (double) audio.rate / (end - begin);
+    }
+
+    private static void soundLab() {
+        int rate = 48000;
+        short[] stereo = new short[rate * 2];
+        for (int i = 0; i < rate; i++) {
+            stereo[i * 2] = Audio.sample(14000 * Math.sin(2 * Math.PI * 220 * i / rate));
+            stereo[i * 2 + 1] = (short) -stereo[i * 2];
+        }
+        Audio.Pcm original = new Audio.Pcm(rate, 2, stereo);
+        Audio.Edit tune = new Audio.Edit();
+        tune.pitchSemitones = 12;
+        Audio.Pcm pitched = Audio.edit(original, tune);
+        check(Math.abs(pitched.frames() - rate) < rate / 30, "tuning keeps clip duration");
+        for (int channel = 0; channel < 2; channel++)
+            check(Math.abs(frequency(pitched, channel) - 440) < 6, "octave tuning in each channel " + frequency(pitched, channel));
+        Audio.Edit tempo = new Audio.Edit();
+        tempo.tempoPercent = 75;
+        Audio.Pcm slowed = Audio.edit(original, tempo);
+        check(Math.abs(slowed.frames() - rate / .75) < rate / 30, "time stretch length");
+        check(Math.abs(frequency(slowed, 0) - 220) < 5, "time stretch preserves pitch");
+        short[] hits = new short[rate * 2];
+        for (int first : new int[]{0, rate / 4, rate / 2, rate * 3 / 4}) {
+            for (int frame = first; frame < first + rate / 20; frame++) {
+                hits[frame * 2] = 12000;
+                hits[frame * 2 + 1] = -12000;
+            }
+        }
+        Audio.Pcm drums = new Audio.Pcm(rate, 2, hits);
+        check(Arrays.equals(Audio.chopPoints(drums, new Audio.Edit()), new int[]{0, 250, 500, 750, 1000}),
+                "smart chop identifies four opposite-phase stereo hits");
+        tempo.from = 250;
+        tempo.to = 750;
+        check(Arrays.equals(Audio.chopPoints(drums, tempo), new int[]{250, 500, 750}),
+                "chop uses non-destructive source coordinates within selection");
+        short[] quiet = new short[rate];
+        Arrays.fill(quiet, (short) 35);
+        Audio.Edit gate = new Audio.Edit();
+        gate.gate = 100;
+        check(Audio.edit(new Audio.Pcm(rate, 1, quiet), gate).samples[rate - 1] < 5,
+                "high gate setting reduces between-note noise");
+        Arrays.fill(quiet, (short) 20000);
+        check(Audio.edit(new Audio.Pcm(rate, 1, quiet), gate).samples[rate - 1] == 20000,
+                "noise gate preserves sustained loud note");
+        Arrays.fill(quiet, (short) 0);
+        quiet[0] = 20000;
+        Audio.Edit room = new Audio.Edit();
+        room.reverb = 100;
+        Audio.Pcm tail = Audio.edit(new Audio.Pcm(rate, 1, quiet), room);
+        check(tail.samples[(int)Math.round(.0297 * rate)] > 1000 &&
+                tail.samples[(int)Math.round(.0411 * rate)] > 1000,
+                "room reverb produces distinct early reflections");
+        check(tail.frames() == rate && tail.samples[rate - 1] == 0, "room return fades at clip end");
+        check(quiet[1] == 0 && quiet[(int)Math.round(.0297 * rate)] == 0, "effects preserve original PCM");
+    }
+
     public static void main(String[] args) throws IOException {
         Audio.Pcm original = new Audio.Pcm(44100, 2, new short[]{1, 2, 3, 4, 5, 6, 7, 8});
         byte[] encoded = wav(original);
@@ -139,6 +204,7 @@ public final class AudioTest {
         Audio.Pcm fixture = Audio.finish(mix);
         check(fixture.frames() == 384000, "eight-second render");
         check(fixture.samples[24] != 0, "beat fixture produces measurable audio");
+        soundLab();
         Files.write(Path.of(args[0]), wav(fixture));
         System.out.println(assertions + " audio assertions passed.");
     }

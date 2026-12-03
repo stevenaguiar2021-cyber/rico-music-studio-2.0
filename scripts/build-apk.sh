@@ -17,7 +17,7 @@ mkdir -p "$work/classes" "$work/dex"
 "$tools/aapt2" compile --dir app/res -o "$work/resources.zip"
 link_options=()
 if [[ "${RICO_DEBUG:-0}" == 1 ]]; then link_options+=(--debug-mode); fi
-"$tools/aapt2" link -I "$platform" --manifest app/AndroidManifest.xml "${link_options[@]}" \
+"$tools/aapt2" link -I "$platform" --manifest app/AndroidManifest.xml -A app/assets "${link_options[@]}" \
     -o "$work/app.apk" "$work/resources.zip"
 mapfile -t java_files < <(find app/src -name '*.java' | LC_ALL=C sort)
 javac --release 11 -classpath "$platform" -d "$work/classes" "${java_files[@]}"
@@ -31,6 +31,7 @@ for abi in "${architectures[@]}"; do
         *) echo "Unsupported ABI $abi" >&2; exit 1 ;;
     esac
     mkdir -p "$work/dex/lib/$abi"
+    scripts/build-neural.sh "$abi" "$work/dex/lib/$abi/librico_synth.so"
     "$bin/${triple}28-clang" -std=c11 -O2 -fPIC -shared -Wall -Wextra -Werror \
         -Wl,-z,max-page-size=16384 app/native/probe.c -laaudio -o "$work/dex/lib/$abi/librico_probe.so"
 done

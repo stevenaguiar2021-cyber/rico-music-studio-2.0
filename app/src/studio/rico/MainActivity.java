@@ -53,6 +53,11 @@ public final class MainActivity extends Activity {
     private Project.Store store;
     private Project project;
     private DeviceAudio device;
+    private Neural neural;
+    private AtomicBoolean neuralCancel;
+    private Neural.Recipe savedDraftRecipe;
+    private String savedDraftId;
+    private static final int MODEL_IMPORT = 50;
     private ScrollView scroll;
     private LinearLayout body;
     private TextView status;
@@ -65,6 +70,7 @@ public final class MainActivity extends Activity {
     private boolean destroyed;
     private boolean foreground;
     private int pad;
+    private int editBar;
     private AtomicBoolean recording;
     private float[] peaks;
     private String peaksKey;
@@ -81,6 +87,7 @@ public final class MainActivity extends Activity {
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         store = new Project.Store(new File(getFilesDir(), "projects"));
         device = new DeviceAudio(this);
+        neural = new Neural(this);
         producer = getPreferences(0).getBoolean("producer", false);
         pendingExport = saved == null ? null : saved.getString("pendingExport");
         try {
@@ -118,6 +125,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() {
         foreground = false;
         if (recording != null) recording.set(true);
+        if (neuralCancel != null) neuralCancel.set(true);
         device.stopAll();
         super.onStop();
     }
@@ -130,7 +138,10 @@ public final class MainActivity extends Activity {
     }
 
     private void open(Project next) {
+        savedDraftId = null;
+        savedDraftRecipe = null;
         project = next;
+        editBar = 0;
         selected = next.clips.isEmpty() ? null : next.clips.get(0).id;
         undo.clear();
         redo.clear();
@@ -208,6 +219,7 @@ public final class MainActivity extends Activity {
                     if (destroyed) return;
                     busy = false;
                     recording = null;
+                    neuralCancel = null;
                     done.accept(result);
                     render(true);
                 });
@@ -216,6 +228,7 @@ public final class MainActivity extends Activity {
                     if (destroyed) return;
                     busy = false;
                     recording = null;
+                    neuralCancel = null;
                     String detail = error instanceof java.io.EOFException ? "The WAV is incomplete."
                             : error.getMessage();
                     inform(detail);
@@ -279,6 +292,7 @@ public final class MainActivity extends Activity {
         if (project == null && !route.equals("Projects")) route = "Projects";
         switch (route) {
             case "Home": home(); break;
+            case "Neural": neuralScreen(); break;
             case "Sound Lab": lab(); break;
             case "Beats": beats(); break;
             case "Arrange": arrangement(); break;
@@ -289,6 +303,7 @@ public final class MainActivity extends Activity {
         status.setPadding(dp(19), dp(7), dp(19), dp(9));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         root.addView(status);
+        root.setKeepScreenOn(neuralCancel != null);
         setContentView(root);
         root.requestApplyInsets();
         ScrollView current = scroll;
@@ -316,12 +331,144 @@ public final class MainActivity extends Activity {
     }
 
     private void composeDialog() {
-        new AlertDialog.Builder(this).setTitle("Create an instrumental")
-                .setItems(new String[]{"Pocket groove", "Half-time groove"}, (dialog, index) -> {
+        new AlertDialog.Builder(this).setTitle("Create Music")
+                .setItems(new String[]{"Pocket groove", "Half-time groove", "On-device neural music"}, (dialog, index) -> {
+                    if (index == 2) { go("Neural"); return; }
                     update("Groove created.", () -> project.compose(index));
                     go("Beats");
                     previewMix();
                 }).show();
+    }
+
+    private void neuralScreen() {
+        heading("On-device neural music", "Turn a description into a six-second audio draft with ACE-Step.");
+        if (neuralCancel != null) {
+            body.addView(button("Cancel", true, () -> {
+                neuralCancel.set(true);
+                inform("Canceling…");
+            }, true));
+            return;
+        }
+        int ready = 0;
+        for (NeuralModel model : Neural.MODELS) if (neural.installed(model)) ready++;
+        body.addView(text(ready + " of 3 model files installed", 16, WHITE, true));
+        if (!neural.hasEngine()) {
+            body.addView(text("Install the ARM64 edition on a compatible tablet to generate music.", 16, MUTED, false));
+        } else if (ready == 3) {
+            body.addView(button("Generate 6-second draft", true, this::neuralPrompt));
+            body.addView(text("Keep RICO open while generating. The finished draft appears in Sound Lab.", 15, MUTED, false));
+        } else {
+            body.addView(text("Download and import the three model files once (2.57 GB total). After setup, drafts run offline.", 15, MUTED, false));
+        }
+        if (ready == 3 && savedDraftRecipe != null && project.clip(savedDraftId) != null)
+            body.addView(button("Make a longer take", false, this::longerTake));
+        body.addView(button("Manage models", false, this::neuralModels));
+        String lastRun = getSharedPreferences("neural", 0).getString("lastRun", "");
+        if (!lastRun.isEmpty()) body.addView(text("Last generation · " + lastRun, 15, MUTED, false));
+    }
+
+    private void neuralModels() {
+        String[] labels = new String[Neural.MODELS.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = Neural.MODELS[i].title;
+        new AlertDialog.Builder(this).setTitle("Manage models").setItems(labels, (d, index) -> {
+            NeuralModel model = Neural.MODELS[index];
+            AlertDialog.Builder choice = new AlertDialog.Builder(this).setTitle(model.title)
+                    .setMessage(model.filename + "\n" + model.bytes / (1024 * 1024) + " MiB · " +
+                            (neural.installed(model) ? "Installed" : "Download in your browser, then return here to import."))
+                    .setPositiveButton("Import file", (dialog, which) -> {
+                        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("*/*");
+                        startActivityForResult(picker, MODEL_IMPORT + index);
+                    })
+                    .setNeutralButton("Download", (dialog, which) -> {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Neural.MODEL_BASE + model.filename + "?download=true")));
+                        } catch (android.content.ActivityNotFoundException error) {
+                            inform("Install a browser or copy the model file to your tablet.");
+                        }
+                    });
+            if (neural.installed(model)) choice.setNegativeButton("Remove", (d2, w) ->
+                    new AlertDialog.Builder(this).setTitle("Remove " + model.title + "?")
+                            .setMessage("Existing songs and drafts stay in your projects.")
+                            .setNegativeButton("Keep", null).setPositiveButton("Remove", (d3, w3) -> {
+                                inform(new File(neural.models, model.filename).delete() ? "Model removed." : "Could not remove the model.");
+                                render(true);
+                            }).show());
+            choice.show();
+        }).show();
+    }
+
+    private EditText promptField(LinearLayout fields, String label, String initial, int max) {
+        fields.addView(text(label, 15, MUTED, true));
+        EditText input = new EditText(this);
+        input.setContentDescription(label);
+        input.setText(initial);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(max)});
+        fields.addView(input);
+        return input;
+    }
+
+    private void neuralPrompt() {
+        if (!clipRoom()) return;
+        LinearLayout fields = column();
+        fields.setPadding(dp(18), dp(4), dp(18), dp(8));
+        EditText caption = promptField(fields, "Describe the music",
+                "Instrumental neo-soul groove with warm electric piano and soft drums", 480);
+        EditText lyrics = promptField(fields, "Lyrics (blank for instrumental)", "", 800);
+        EditText key = promptField(fields, "Musical key", "C minor", 32);
+        EditText seed = promptField(fields, "Seed for this take", "2417", 10);
+        seed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        ScrollView panel = new ScrollView(this);
+        panel.addView(fields);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Generate at " + project.tempo + " BPM")
+                .setView(panel).setNegativeButton("Cancel", null).setPositiveButton("Generate", null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String prompt = caption.getText().toString().trim();
+            String words = lyrics.getText().toString().trim();
+            String scale = key.getText().toString().trim();
+            if (prompt.isEmpty()) { caption.setError("Describe the sound first."); return; }
+            if (scale.isEmpty()) { key.setError("Enter a musical key."); return; }
+            int value;
+            try {
+                value = Integer.parseInt(seed.getText().toString());
+                if (value < 0) throw new NumberFormatException();
+            } catch (NumberFormatException ex) {
+                seed.setError("Use a seed between 0 and 2147483647.");
+                return;
+            }
+            dialog.dismiss();
+            startNeural(new Neural.Recipe(prompt, words, value, project.tempo, scale), 6);
+        }));
+        dialog.show();
+    }
+
+    private void longerTake() {
+        if (savedDraftRecipe == null || project.clip(savedDraftId) == null || !clipRoom()) return;
+        new AlertDialog.Builder(this).setTitle("Use this draft’s settings")
+                .setItems(new String[]{"Generate a 12-second take", "Generate a 24-second take"}, (d, which) ->
+                        startNeural(savedDraftRecipe, which == 0 ? 12 : 24))
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void startNeural(Neural.Recipe recipe, int seconds) {
+        device.stopAll();
+        route = "Neural";
+        AtomicBoolean cancel = new AtomicBoolean();
+        neuralCancel = cancel;
+        String name = (seconds == 6 ? "Neural draft " : seconds + "s neural take ") + recipe.seed;
+        saveSound(name, () -> neural.generate(recipe, seconds, cancel, value -> neuralStatus(cancel, value)),
+                "Starting on-device engine…", id -> {
+                    if (seconds == 6) {
+                        savedDraftId = id;
+                        savedDraftRecipe = recipe;
+                    }
+                });
+    }
+
+    private void neuralStatus(AtomicBoolean job, String value) {
+        runOnUiThread(() -> {
+            if (!destroyed && neuralCancel == job && !job.get()) inform(value);
+        });
     }
 
     private void lab() {
@@ -365,6 +512,14 @@ public final class MainActivity extends Activity {
         if (producer) {
             editor.addView(slider("Speed and pitch", 50, 200, clip.edit.speed, "%",
                     value -> update("Speed changed.", () -> clip.edit.speed = value)));
+            editor.addView(slider("Tempo, keep pitch", 50, 200, clip.edit.tempoPercent, "%",
+                    value -> update("Tempo changed.", () -> clip.edit.tempoPercent = value)));
+            editor.addView(slider("Tune, keep tempo", -12, 12, clip.edit.pitchSemitones, " semitones",
+                    value -> update("Tuning changed.", () -> clip.edit.pitchSemitones = value)));
+            editor.addView(slider("Reduce noise between notes", 0, 100, clip.edit.gate, "%",
+                    value -> update("Noise reduction changed.", () -> clip.edit.gate = value)));
+            editor.addView(slider("Room reverb", 0, 100, clip.edit.reverb, "%",
+                    value -> update("Room reverb changed.", () -> clip.edit.reverb = value)));
             editor.addView(slider("Echo", 0, 100, clip.edit.echo, "%",
                     value -> update("Echo changed.", () -> clip.edit.echo = value)));
             editor.addView(slider("Saturation", 0, 100, clip.edit.drive, "%",
@@ -372,16 +527,20 @@ public final class MainActivity extends Activity {
             editor.addView(slider("Compression", 0, 100, clip.edit.compression, "%",
                     value -> update("Compression changed.", () -> clip.edit.compression = value)));
         }
-        editor.addView(button("Sound presets", false, () -> soundPresets(clip)));
+        pair(editor, button("Sound presets", false, () -> soundPresets(clip)),
+                button("Smart Chop", false, () -> smartChop(clip)));
         body.addView(editor);
         pair(body, button("Assign to pad", true, () -> assignDialog(clip)),
                 button("Add to arrangement", false, () -> addRegion(clip)));
         pair(body, button("Magic Edit", false, () -> magicDialog(clip)),
                 button("Stop playback", false, this::stopAudio));
+        body.addView(button("Save to personal library", false, () -> saveToLibrary(clip)));
         historyButtons();
     }
 
     private void beats() {
+        editBar = Math.min(editBar, project.bars - 1);
+        Project.Pattern pattern = project.patternAt(editBar);
         heading("Beat Machine", project.tempo + " BPM   ·   " + project.bars + " bars");
         pair(body, button("Play beat", true, this::previewMix), button("Stop", false, this::stopAudio));
         for (int first = 0; first < 16; first += 4) {
@@ -400,16 +559,18 @@ public final class MainActivity extends Activity {
             }
             body.addView(group);
         }
+        body.addView(button("Record pad performance", false, this::recordPadPerformance));
         LinearLayout seq = card();
-        seq.addView(text("Sequence · " + soundName(project.pads[pad]), 19, WHITE, true));
+        seq.addView(text("Pattern " + (project.patternByBar[editBar] + 1) + " · " + soundName(project.pads[pad]), 19, WHITE, true));
+        seq.addView(button("Edit bar " + (editBar + 1), false, this::chooseBeatBar));
         int stepsPerRow = getResources().getConfiguration().screenWidthDp >= 464 ? 8 : 4;
         for (int first = 0; first < 16; first += stepsPerRow) {
             LinearLayout group = row();
             for (int i = first; i < first + stepsPerRow; i++) {
                 int step = i;
-                boolean set = (project.steps[pad] & (1 << step)) != 0;
+                boolean set = (pattern.steps[pad] & (1 << step)) != 0;
                 Button control = button(Integer.toString(i + 1), set,
-                        () -> update("Step " + (step + 1) + " changed.", () -> project.steps[pad] ^= 1 << step));
+                        () -> update("Step " + (step + 1) + " changed.", () -> pattern.steps[pad] ^= 1 << step));
                 control.setContentDescription("Step " + (i + 1) + (set ? ", on" : ", off"));
                 control.setPadding(0, 0, 0, 0);
                 LinearLayout.LayoutParams p = weight();
@@ -419,7 +580,7 @@ public final class MainActivity extends Activity {
             seq.addView(group);
         }
         pair(seq, button("Choose sound", false, () -> choosePadSound(pad)), button("Clear steps", false,
-                () -> update("Pad steps cleared.", () -> project.steps[pad] = 0)));
+                () -> update("Pad steps cleared.", () -> pattern.steps[pad] = 0)));
         setTapTempo = value -> update("Tap tempo set.", () -> project.tempo = value);
         seq.addView(slider("Tempo", 60, 180, project.tempo, " BPM",
                 value -> update("Tempo set.", () -> project.tempo = value)));
@@ -427,15 +588,128 @@ public final class MainActivity extends Activity {
         if (producer) {
             seq.addView(slider("Swing", 0, 60, project.swing, "%",
                     value -> update("Swing set.", () -> project.swing = value)));
-            seq.addView(button("Variation", false, () -> update("Variation created.", () -> {
-                project.seed++;
-                project.compose(0);
-            })));
+            seq.addView(button("Hit velocity", false, this::chooseVelocity, pattern.steps[pad] != 0));
+
         }
+        pair(seq, button("Duplicate pattern", false, () -> copyBeatPattern(false),
+                        project.patterns.size() < Project.MAX_BARS),
+                button("Make variation", false, () -> copyBeatPattern(true),
+                        project.patterns.size() < Project.MAX_BARS));
+        seq.addView(button("Choose pattern for this bar", false, () -> assignPattern(editBar)));
         body.addView(seq);
         pair(body, button("Save WAV", true, () -> export(false)),
                 button("Share WAV", false, () -> export(true)));
+        additionalExports();
         historyButtons();
+    }
+
+    private void recordPadPerformance() {
+        final Project.Pattern target = project.patternAt(editBar);
+        final int tempo = project.tempo, swing = project.swing;
+        final int[] captured = new int[16];
+        final long barMillis = Math.round(Audio.stepFrame(16, tempo, swing) * 1000.0 / Audio.RATE);
+        LinearLayout pads = column();
+        TextView cue = text("Tap a pad to start one bar at " + tempo + " BPM. Hits snap to the nearest step.",
+                16, WHITE, false);
+        pads.addView(cue);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Record pad performance")
+                .setView(pads).setNegativeButton("Cancel", null).create();
+        android.os.Handler clock = new android.os.Handler(android.os.Looper.getMainLooper());
+        class Take {
+            long start = -1;
+            final Runnable finish = () -> {
+                if (!dialog.isShowing()) return;
+                dialog.dismiss();
+                update("Pad performance added to pattern.", () -> {
+                    for (int i = 0; i < captured.length; i++) target.steps[i] |= captured[i];
+                });
+            };
+
+            void tap(int padIndex, long time) {
+                if (start < 0) {
+                    start = time;
+                    cue.setText("Recording one bar…");
+                    clock.postAtTime(finish, start + barMillis);
+                }
+                if (time - start >= barMillis) return;
+                int step = Project.nearestStep(time - start, tempo, swing);
+                captured[padIndex] |= 1 << step;
+                hitPad(padIndex);
+            }
+        }
+        Take take = new Take();
+        for (int first = 0; first < 16; first += 4) {
+            LinearLayout group = row();
+            for (int i = first; i < first + 4; i++) {
+                int index = i;
+                // Use the touch-down timestamp for quantization; accessibility clicks use the current clock.
+                final long[] press = {-1};
+                Button padButton = button((i + 1) + "  " + soundName(project.pads[i]), false, () -> {
+                    long time = press[0] >= 0 ? press[0] : android.os.SystemClock.uptimeMillis();
+                    press[0] = -1;
+                    take.tap(index, time);
+                });
+                padButton.setOnTouchListener((view, event) -> {
+                    if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                        press[0] = event.getEventTime();
+                        view.performClick();
+                        view.setPressed(true);
+                        return true;
+                    }
+                    if (event.getActionMasked() == android.view.MotionEvent.ACTION_UP ||
+                            event.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL) view.setPressed(false);
+                    return true;
+                });
+                group.addView(padButton, weight());
+            }
+            pads.addView(group);
+        }
+        dialog.setOnDismissListener(d -> clock.removeCallbacks(take.finish));
+        dialog.show();
+    }
+
+    private void chooseBeatBar() {
+        String[] bars = new String[project.bars];
+        for (int i = 0; i < bars.length; i++)
+            bars[i] = "Bar " + (i + 1) + " · Pattern " + (project.patternByBar[i] + 1);
+        new AlertDialog.Builder(this).setTitle("Edit bar").setItems(bars, (dialog, index) -> {
+            editBar = index;
+            render(true);
+        }).show();
+    }
+
+    private void assignPattern(int bar) {
+        String[] names = new String[project.patterns.size()];
+        for (int i = 0; i < names.length; i++) names[i] = "Pattern " + (i + 1);
+        new AlertDialog.Builder(this).setTitle("Pattern for bar " + (bar + 1))
+                .setItems(names, (dialog, index) -> update("Pattern assigned.", () -> project.patternByBar[bar] = index))
+                .show();
+    }
+
+    private void copyBeatPattern(boolean variation) {
+        update("Bar " + (editBar + 1) + (variation ? " now plays the variation." : " now plays the copy."),
+                () -> project.duplicatePattern(editBar, variation));
+    }
+
+    private void chooseVelocity() {
+        Project.Pattern pattern = project.patternAt(editBar);
+        int mask = pattern.steps[pad];
+        String[] names = new String[Integer.bitCount(mask)];
+        int[] indices = new int[names.length];
+        for (int step = 0, i = 0; step < 16; step++) {
+            if ((mask & (1 << step)) == 0) continue;
+            indices[i] = step;
+            names[i++] = "Step " + (step + 1) + " · " + project.velocityAt(editBar, pad, step);
+        }
+        new AlertDialog.Builder(this).setTitle("Change hit velocity").setItems(names, (dialog, index) -> {
+            int step = indices[index];
+            final int[] velocity = {project.velocityAt(editBar, pad, step)};
+            new AlertDialog.Builder(this).setTitle("Step " + (step + 1))
+                    .setView(slider("Velocity", 1, 127, velocity[0], "", value -> velocity[0] = value))
+                    .setPositiveButton("Apply", (d, which) -> update("Velocity applied.",
+                            () -> pattern.velocities[pad][step] = (byte) velocity[0]))
+                    .setNegativeButton("Cancel", null).show();
+        }).show();
     }
 
     private void arrangement() {
@@ -455,6 +729,14 @@ public final class MainActivity extends Activity {
         pair(body, button("Add sound", false, this::addRegionDialog),
                 button("Save WAV", true, () -> export(false)));
         body.addView(button("Share WAV", false, () -> export(true)));
+        additionalExports();
+        body.addView(button("Arrange beat patterns", false, () -> {
+            String[] bars = new String[project.bars];
+            for (int i = 0; i < bars.length; i++)
+                bars[i] = "Bar " + (i + 1) + " · Pattern " + (project.patternByBar[i] + 1);
+            new AlertDialog.Builder(this).setTitle("Choose a bar").setItems(bars,
+                    (dialog, bar) -> assignPattern(bar)).show();
+        }));
         historyButtons();
     }
 
@@ -495,21 +777,106 @@ public final class MainActivity extends Activity {
         body.addView(card);
     }
 
+    private String libraryQuery = "";
+    private boolean favoritesOnly;
+
+    private SavedItems savedSounds() { return new SavedItems(new File(getFilesDir(), "sound-library")); }
+
+    private SavedItems versions() {
+        return new SavedItems(new File(new File(store.root, project.id), "versions"));
+    }
+
+    private String favoriteKey(String id) { return "favorite." + id; }
+
+    private boolean visibleSound(String name, String id) {
+        return name.toLowerCase(Locale.ROOT).contains(libraryQuery.toLowerCase(Locale.ROOT))
+                && (!favoritesOnly || getPreferences(0).getBoolean(favoriteKey(id), false));
+    }
+
+    private void toggleFavorite(String id) {
+        String key = favoriteKey(id);
+        getPreferences(0).edit().putBoolean(key, !getPreferences(0).getBoolean(key, false)).apply();
+        render(true);
+    }
+
+    private String favoriteLabel(String id) {
+        return getPreferences(0).getBoolean(favoriteKey(id), false) ? "Unfavorite" : "Favorite";
+    }
+
+    private void saveToLibrary(Project.Clip clip) {
+        task("Saving edited sound…", () -> {
+            Audio.Pcm audio = store.sound(project, clip.id);
+            savedSounds().add(clip.name, out -> Audio.write(out, audio));
+            return clip.name;
+        }, name -> inform(name + " saved to your personal library."));
+    }
+
+    private void projectVersions() {
+        java.util.List<SavedItems.Item> items = versions().list();
+        String[] labels = new String[items.size() + 1];
+        labels[0] = "Save a version";
+        for (int i = 0; i < items.size(); i++) labels[i + 1] = items.get(i).name;
+        new AlertDialog.Builder(this).setTitle("Project versions").setItems(labels, (dialog, index) -> {
+            if (index == 0) {
+                String initial = "Take " + (items.size() + 1);
+                nameDialog("Name this version", initial, value -> {
+                    byte[] data = project.encode().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    SavedItems target = versions();
+                    task("Saving version…", () -> { target.add(value, out -> out.write(data)); return value; },
+                            name -> inform("Version saved."));
+                });
+            } else {
+                SavedItems.Item item = items.get(index - 1);
+                task("Opening version…", () -> {
+                    if (item.data.length() > 262144) throw new IOException("The version exceeds the project limit.");
+                    String data = new String(java.nio.file.Files.readAllBytes(item.data.toPath()),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    return Project.decode(project.id, data);
+                }, snapshot -> new AlertDialog.Builder(this).setTitle(item.name)
+                        .setMessage("Restore this arrangement and its sound edits? Undo returns to your current edit.")
+                        .setNegativeButton("Cancel", null).setPositiveButton("Restore", (d, n) ->
+                                update("Version restored.", () -> { project = snapshot; device.stopAll(); }))
+                        .show());
+            }
+        }).show();
+    }
+
     private void library() {
         heading("Sound Library", "Recordings and imports are saved to this project automatically.");
+        pair(body, button(libraryQuery.isEmpty() ? "Search sounds" : "Search · " + libraryQuery, false,
+                () -> nameDialog("Search sounds", libraryQuery, value -> { libraryQuery = value.trim(); render(false); })),
+                button(favoritesOnly ? "Show all sounds" : "Show favorites", favoritesOnly,
+                        () -> { favoritesOnly = !favoritesOnly; render(false); }));
+        if (!libraryQuery.isEmpty()) body.addView(button("Clear search", false, () -> { libraryQuery = ""; render(false); }));
         if (project.clips.isEmpty()) {
             pair(body, button("Record a sound", true, () -> { go("Sound Lab"); askMic(MIC); }),
                     button("Import WAV", false, this::openImport));
         }
         for (Project.Clip clip : project.clips) {
-            pair(body, button(clip.name, false, () -> { selected = clip.id; go("Sound Lab"); }),
-                    button("Preview", false, () -> previewClip(clip.id, false)));
+            if (!visibleSound(clip.name, clip.id)) continue;
+            LinearLayout actions = row();
+            actions.addView(button(clip.name, false, () -> { selected = clip.id; go("Sound Lab"); }), weight());
+            actions.addView(button("Preview", false, () -> previewClip(clip.id, false)), weight());
+            actions.addView(button(favoriteLabel(clip.id), false, () -> toggleFavorite(clip.id)), weight());
+            body.addView(actions);
+        }
+        body.addView(text("Personal sounds · all projects", 19, GOLD, true));
+        for (SavedItems.Item item : savedSounds().list()) {
+            String id = item.data.getParentFile().getName();
+            if (!visibleSound(item.name, id)) continue;
+            body.addView(text(item.name, 16, WHITE, true));
+            pair(body, button("Preview", false, () -> preview("Opening sound…", () -> SavedItems.readSound(item))),
+                    button(favoriteLabel(id), false, () -> toggleFavorite(id)));
+            body.addView(button("Use in this project", false, () -> {
+                if (clipRoom()) saveSound(item.name, () -> SavedItems.readSound(item), "Adding sound…");
+            }));
         }
         body.addView(text("Starter sounds", 19, GOLD, true));
-        for (int i = 0; i < Audio.STARTER.length; i += 2) {
-            int first = i, second = i + 1;
-            pair(body, button(Audio.STARTER[first], false, () -> previewClip("kit:" + first, false)),
-                    button(Audio.STARTER[second], false, () -> previewClip("kit:" + second, false)));
+        for (int i = 0; i < Audio.STARTER.length; i++) {
+            String id = "kit:" + i, name = Audio.STARTER[i];
+            if (!visibleSound(name, id)) continue;
+            pair(body, button(name, false, () -> previewClip(id, false)),
+                    button(favoriteLabel(id), false, () -> toggleFavorite(id)));
         }
         body.addView(button("Stop playback", false, this::stopAudio));
     }
@@ -524,6 +891,7 @@ public final class MainActivity extends Activity {
             } catch (IOException error) { inform(error.getMessage()); }
         })));
         if (project != null) {
+            body.addView(button("Project versions", false, this::projectVersions));
             body.addView(button("Rename current project", false, () -> nameDialog("Rename project", project.name,
                     value -> update("Project renamed.", () -> project.name = Project.limitedName(value)))));
         }
@@ -592,17 +960,54 @@ public final class MainActivity extends Activity {
         go("Arrange");
     }
 
+    private void smartChop(Project.Clip clip) {
+        if (!clipRoom()) return;
+        task("Finding attacks…", () -> Audio.chopPoints(store.source(project, clip.id), clip.edit), points -> {
+            int count = points.length - 1;
+            if (count < 2) {
+                inform("No separate hits found. Try a recording with pauses between hits.");
+                return;
+            }
+            if (project.clips.size() + count > Project.MAX_CLIPS) {
+                inform("This chop needs " + count + " free sounds in the project library.");
+                return;
+            }
+            new AlertDialog.Builder(this).setTitle("Save " + count + " slices?")
+                    .setMessage("Each slice can be played or assigned to a pad. Your recording stays in the library.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save slices", (d, w) -> update(count + " slices saved to the library.", () -> {
+                        for (int i = 0; i < count; i++) {
+                            int index = clip.edit.reverse ? count - 1 - i : i;
+                            Audio.Edit edit = clip.edit.copy();
+                            edit.from = points[index];
+                            edit.to = points[index + 1];
+                            String name = Project.limitedName("Slice " + (i + 1) + " · " + clip.name);
+                            project.clips.add(new Project.Clip(Project.newId(), name, clip.source, edit));
+                        }
+                    })).show();
+        });
+    }
+
     private void soundPresets(Project.Clip clip) {
-        String[] labels = {"Percussion hit", "Warm recording", "Spaced-out echo", "Clean recording"};
+        String[] labels = {"Make a kick", "Make a snare", "Deep bass", "Vocal chop", "Ambient texture",
+                "Cinematic impact", "Vintage sound", "Clean recording"};
         new AlertDialog.Builder(this).setTitle("Sound presets").setItems(labels, (dialog, which) -> {
-            Audio.Edit edit = clip.edit.copy();
+            Audio.Edit edit = new Audio.Edit();
+            edit.from = clip.edit.from;
+            edit.to = clip.edit.to;
+            edit.reverse = clip.edit.reverse;
             edit.fade = true;
             edit.normalize = true;
-            edit.gain = 100;
-            edit.warm = which == 1;
-            edit.echo = which == 2 ? 65 : 0;
-            edit.drive = which == 0 ? 38 : 0;
-            edit.compression = which == 0 ? 48 : which == 1 ? 25 : 0;
+            switch (which) {
+                case 0: edit.pitchSemitones = -9; edit.warm = true; edit.compression = 60; break;
+                case 1: edit.pitchSemitones = 4; edit.drive = 24; edit.compression = 55; break;
+                case 2: edit.pitchSemitones = -12; edit.warm = true; edit.drive = 14; break;
+                case 3: edit.tempoPercent = 142; edit.pitchSemitones = 3; edit.gate = 42; break;
+                case 4: edit.tempoPercent = 68; edit.reverb = 80; edit.echo = 35; break;
+                case 5: edit.pitchSemitones = -7; edit.tempoPercent = 75; edit.reverb = 55; break;
+                case 6: edit.warm = true; edit.drive = 26; edit.compression = 24; break;
+                case 7: edit.gate = 65; edit.compression = 12; break;
+            }
             update(labels[which] + " applied.", () -> project.clips.set(project.clips.indexOf(clip),
                     new Project.Clip(clip.id, clip.name, clip.source, edit)));
         }).show();
@@ -634,13 +1039,38 @@ public final class MainActivity extends Activity {
             String operation;
             switch (query) {
                 case "warm up my voice":
-                case "make the bass deeper":
                     operation = "Soften high frequencies";
                     edit.warm = true;
                     break;
                 case "slow down this section":
-                    operation = "Slow this clip to 75% speed with lower pitch";
-                    edit.speed = 75;
+                    operation = "Slow the clip tempo to 75% and keep its tuning";
+                    edit.tempoPercent = 75;
+                    break;
+                case "make the bass deeper":
+                    operation = "Lower this clip by five semitones";
+                    edit.pitchSemitones = -5;
+                    break;
+                case "remove background noise":
+                    operation = "Reduce quiet noise between notes";
+                    edit.gate = 70;
+                    break;
+                case "add reverb to the chorus":
+                case "add reverb":
+                    operation = "Apply room reverb to this selected clip";
+                    edit.reverb = 55;
+                    break;
+                case "turn this recording into a drum":
+                    operation = "Lower the pitch and compress this clip for a percussion hit";
+                    edit.pitchSemitones = -5;
+                    edit.compression = 60;
+                    edit.drive = 25;
+                    edit.fade = true;
+                    break;
+                case "make the introduction cinematic":
+                    operation = "Lower and slow this selected clip with room reverb";
+                    edit.pitchSemitones = -7;
+                    edit.tempoPercent = 75;
+                    edit.reverb = 55;
                     break;
                 case "make it louder":
                 case "normalize this clip":
@@ -681,7 +1111,7 @@ public final class MainActivity extends Activity {
         EditText input = new EditText(this);
         input.setSingleLine();
         input.setText(initial);
-        input.setHint(title.equals("Magic Edit") ? "Describe your edit" : "Project name");
+        input.setHint(title.equals("Magic Edit") ? "Describe your edit" : title);
         new AlertDialog.Builder(this).setTitle(title).setView(input)
                 .setNegativeButton("Cancel", null).setPositiveButton("Continue", (dialog, n) ->
                         action.accept(input.getText().toString())).show();
@@ -745,6 +1175,10 @@ public final class MainActivity extends Activity {
     }
 
     private void saveSound(String name, Callable<Audio.Pcm> pcm, String progress) {
+        saveSound(name, pcm, progress, id -> {});
+    }
+
+    private void saveSound(String name, Callable<Audio.Pcm> pcm, String progress, Consumer<String> afterSave) {
         String id = Project.newId();
         Project current = project;
         String before = current.encode();
@@ -762,6 +1196,7 @@ public final class MainActivity extends Activity {
             redo.clear();
             selected = id;
             route = "Sound Lab";
+            afterSave.accept(id);
             inform("Sound saved to your project.");
         });
     }
@@ -776,7 +1211,20 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == IMPORT && result == RESULT_OK && data != null && data.getData() != null) {
+        if (request >= MODEL_IMPORT && request < MODEL_IMPORT + Neural.MODELS.length) {
+            if (result != RESULT_OK || data == null || data.getData() == null || project == null) return;
+            NeuralModel model = Neural.MODELS[request - MODEL_IMPORT];
+            route = "Neural";
+            Uri uri = data.getData();
+            AtomicBoolean cancel = new AtomicBoolean();
+            neuralCancel = cancel;
+            task("Checking model file…", () -> {
+                try (InputStream input = getContentResolver().openInputStream(uri)) {
+                    NeuralModel.install(neural.models, model, input, cancel, value -> neuralStatus(cancel, value));
+                }
+                return model.title;
+            }, name -> inform(name + " verified and installed."));
+        } else if (request == IMPORT && result == RESULT_OK && data != null && data.getData() != null) {
             Uri uri = data.getData();
             String title = "Imported sound";
             try (android.database.Cursor cursor = getContentResolver().query(uri,
@@ -795,7 +1243,8 @@ public final class MainActivity extends Activity {
             if (result == RESULT_OK && filename != null && data != null && data.getData() != null) {
                 Uri uri = data.getData();
                 File file = new File(exportDirectory(), filename);
-                task("Saving WAV…", () -> {
+                String format = filename.endsWith(".flac") ? "FLAC" : filename.endsWith(".mid") ? "MIDI" : "WAV";
+                task("Saving " + format + "…", () -> {
                     try (FileInputStream input = new FileInputStream(file);
                          OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
                         if (output == null) throw new IOException("The export destination could not be opened.");
@@ -806,9 +1255,12 @@ public final class MainActivity extends Activity {
                     return file;
                 }, saved -> {
                     saved.delete();
-                    inform("WAV saved.");
+                    inform(format + " saved.");
                 });
-            } else inform("Export canceled.");
+            } else {
+                if (filename != null) new File(exportDirectory(), filename).delete();
+                inform("Export canceled.");
+            }
         }
     }
 
@@ -827,7 +1279,8 @@ public final class MainActivity extends Activity {
         Audio.Edit edit = project.clip(id).edit;
         return id + ":" + edit.from + ":" + edit.to + ":" + edit.gain + ":" + edit.speed + ":"
                 + edit.reverse + ":" + edit.fade + ":" + edit.normalize + ":" + edit.warm + ":"
-                + edit.echo + ":" + edit.drive + ":" + edit.compression;
+                + edit.echo + ":" + edit.drive + ":" + edit.compression + ":" + edit.tempoPercent
+                + ":" + edit.pitchSemitones + ":" + edit.gate + ":" + edit.reverb;
     }
 
     private void hitPad(int index) {
@@ -902,17 +1355,47 @@ public final class MainActivity extends Activity {
 
     private File exportDirectory() { return new File(getCacheDir(), "exports"); }
 
-    private void export(boolean share) {
+    private void additionalExports() {
+        pair(body, button("Save FLAC", false, () -> export(false, "flac")),
+                button("Save beat MIDI", false, () -> export(false, "mid")));
+    }
+
+    private void export(boolean share) { export(share, "wav"); }
+
+    private void export(boolean share, String extension) {
         Project current = project;
-        task("Rendering stereo WAV…", () -> {
+        boolean midi = extension.equals("mid");
+        boolean flac = extension.equals("flac");
+        String format = midi ? "MIDI" : flac ? "FLAC" : "WAV";
+        String mime = midi ? "audio/midi" : flac ? "audio/flac" : "audio/wav";
+        task("Rendering " + format + "…", () -> {
             File folder = exportDirectory();
             if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Cannot create export folder.");
             File[] old = folder.listFiles();
             if (old != null) for (File entry : old) {
                 if (entry.lastModified() < System.currentTimeMillis() - 86400000L) entry.delete();
             }
-            File file = new File(folder, Project.newId() + ".wav");
-            DeviceAudio.write(file, store.mix(current));
+            File file = new File(folder, Project.newId() + "." + extension);
+            try (OutputStream out = new java.io.BufferedOutputStream(new java.io.FileOutputStream(file))) {
+                if (midi) {
+                    FinishingMidi.write(out, current.tempo, current.swing, current.bars, current.pads,
+                            new FinishingMidi.Pattern() {
+                                public int mask(int bar, int pad) {
+                                    return current.drumsMuted ? 0 : current.stepsAtBar(bar)[pad];
+                                }
+                                public int velocity(int bar, int pad, int step) {
+                                    return current.velocityAt(bar, pad, step);
+                                }
+                            });
+                } else {
+                    Audio.Pcm mix = store.mix(current);
+                    if (flac) FinishingFlac.write(out, mix);
+                    else Audio.write(out, mix);
+                }
+            } catch (Exception error) {
+                file.delete();
+                throw error;
+            }
             return file;
         }, file -> {
             if (!foreground) { inform("Return to the project and choose Export again."); return; }
@@ -929,10 +1412,10 @@ public final class MainActivity extends Activity {
                 pendingExport = file.getName();
                 Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 save.addCategory(Intent.CATEGORY_OPENABLE);
-                save.setType("audio/wav");
-                save.putExtra(Intent.EXTRA_TITLE, current.name + ".wav");
+                save.setType(mime);
+                save.putExtra(Intent.EXTRA_TITLE, current.name + "." + extension);
                 startActivityForResult(save, EXPORT);
-                inform("Choose where to save the WAV.");
+                inform("Choose where to save the " + format + ".");
             }
         });
     }

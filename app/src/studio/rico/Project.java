@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -65,11 +66,30 @@ final class Project {
     final List<Clip> clips = new ArrayList<>();
     final List<Region> regions = new ArrayList<>();
     final String[] pads = new String[16];
-    final int[] steps = new int[16];
+    static final class Pattern {
+        final int[] steps = new int[16];
+        // Zero preserves the original downbeat/offbeat accents. Explicit values use MIDI velocity.
+        final byte[][] velocities = new byte[16][16];
+
+        Pattern copy() {
+            Pattern copy = new Pattern();
+            System.arraycopy(steps, 0, copy.steps, 0, steps.length);
+            for (int pad = 0; pad < steps.length; pad++)
+                System.arraycopy(velocities[pad], 0, copy.velocities[pad], 0, 16);
+            return copy;
+        }
+    }
+
+    final List<Pattern> patterns = new ArrayList<>();
+    final int[] patternByBar = new int[MAX_BARS];
+    final int[] steps;
+
 
     Project(String id, String name) {
         this.id = id;
         this.name = name;
+        patterns.add(new Pattern());
+        steps = patterns.get(0).steps;
         for (int i = 0; i < pads.length; i++) pads[i] = "kit:" + i;
     }
 
@@ -78,7 +98,47 @@ final class Project {
         return null;
     }
 
+    Pattern patternAt(int bar) { return patterns.get(patternByBar[bar]); }
+
+    int[] stepsAtBar(int bar) { return patternAt(bar).steps; }
+
+    int velocityAt(int bar, int pad, int step) {
+        int explicit = patternAt(bar).velocities[pad][step];
+        return explicit == 0 ? (step % 4 == 0 ? 100 : 77) : explicit;
+    }
+
+    static int nearestStep(long elapsedMs, int tempo, int swing) {
+        long frame = Math.round(elapsedMs * (Audio.RATE / 1000.0));
+        int closest = 0;
+        for (int step = 1; step <= 16; step++) {
+            long last = Audio.stepFrame(closest, tempo, swing);
+            long next = Audio.stepFrame(step, tempo, swing);
+            if (Math.abs(frame - next) < Math.abs(frame - last)) closest = step;
+        }
+        // Finger drumming is loop-based. A late hit near the next downbeat lands on step one.
+        return closest % 16;
+    }
+
+    void duplicatePattern(int bar, boolean variation) {
+        if (patterns.size() >= MAX_BARS) throw new IllegalStateException("All eight patterns are in use.");
+        Pattern copy = patternAt(bar).copy();
+        if (variation) {
+            Random random = new Random(++seed);
+            int pad = findPad("kit:2");
+            // Add or remove an offbeat in the copied groove, preserving its main accents.
+            copy.steps[pad] ^= 1 << (1 + 2 * random.nextInt(8));
+        }
+        patternByBar[bar] = patterns.size();
+        patterns.add(copy);
+    }
+
     void compose(int style) {
+        compose(style, 0);
+    }
+
+    void compose(int style, int bar) {
+        int[] steps = stepsAtBar(bar);
+        for (byte[] row : patternAt(bar).velocities) Arrays.fill(row, (byte) 0);
         for (int i = 0; i < steps.length; i++) steps[i] = 0;
         Random random = new Random(seed);
         int kick = findPad("kit:0");
@@ -108,7 +168,8 @@ final class Project {
                         .put("from", e.from).put("to", e.to).put("gain", e.gain).put("speed", e.speed)
                         .put("reverse", e.reverse).put("fade", e.fade).put("normalize", e.normalize)
                         .put("warm", e.warm).put("echo", e.echo).put("drive", e.drive)
-                        .put("compression", e.compression));
+                        .put("compression", e.compression).put("tempoPercent", e.tempoPercent)
+                        .put("pitchSemitones", e.pitchSemitones).put("gate", e.gate).put("reverb", e.reverb));
             }
             for (Region r : regions) {
                 arrangement.put(new JSONObject().put("clip", r.clip).put("bar", r.bar)
@@ -118,7 +179,19 @@ final class Project {
                 padList.put(pads[i]);
                 pattern.put(steps[i]);
             }
-            return new JSONObject().put("version", 1).put("name", name).put("tempo", tempo)
+            JSONArray bank = new JSONArray(), barOrder = new JSONArray();
+            for (Pattern item : patterns) {
+                JSONArray hits = new JSONArray(), velocities = new JSONArray();
+                for (int pad = 0; pad < 16; pad++) {
+                    hits.put(item.steps[pad]);
+                    JSONArray row = new JSONArray();
+                    for (byte velocity : item.velocities[pad]) row.put((int) velocity);
+                    velocities.put(row);
+                }
+                bank.put(new JSONObject().put("steps", hits).put("velocities", velocities));
+            }
+            for (int index : patternByBar) barOrder.put(index);
+            return new JSONObject().put("version", 2).put("patterns", bank).put("barOrder", barOrder).put("name", name).put("tempo", tempo)
                     .put("swing", swing).put("bars", bars).put("seed", seed).put("drumsMuted", drumsMuted)
                     .put("clips", sounds).put("regions", arrangement).put("pads", padList)
                     .put("steps", pattern).toString();
@@ -129,7 +202,8 @@ final class Project {
 
     static Project decode(String id, String state) throws JSONException {
         JSONObject root = new JSONObject(state);
-        if (root.getInt("version") != 1) throw new JSONException("Unsupported project version");
+        int version = root.getInt("version");
+        if (version != 1 && version != 2) throw new JSONException("Unsupported project version");
         Project project = new Project(id, limitedName(root.getString("name")));
         project.tempo = range(root.getInt("tempo"), 60, 180);
         project.swing = range(root.getInt("swing"), 0, 60);
@@ -154,6 +228,10 @@ final class Project {
             edit.echo = range(sound.optInt("echo", 0), 0, 100);
             edit.drive = range(sound.optInt("drive", 0), 0, 100);
             edit.compression = range(sound.optInt("compression", 0), 0, 100);
+            edit.tempoPercent = range(sound.optInt("tempoPercent", 100), 50, 200);
+            edit.pitchSemitones = range(sound.optInt("pitchSemitones", 0), -12, 12);
+            edit.gate = range(sound.optInt("gate", 0), 0, 100);
+            edit.reverb = range(sound.optInt("reverb", 0), 0, 100);
             String source = sound.optString("source", soundId);
             if (!validId(source)) throw new JSONException("Invalid source ID");
             project.clips.add(new Clip(soundId, limitedName(sound.getString("name")), source, edit));
@@ -178,6 +256,27 @@ final class Project {
             }
             project.pads[i] = pad;
             project.steps[i] = range(steps.getInt(i), 0, 65535);
+        }
+        if (version == 2) {
+            JSONArray bank = root.getJSONArray("patterns"), order = root.getJSONArray("barOrder");
+            range(bank.length(), 1, MAX_BARS);
+            if (order.length() != MAX_BARS) throw new JSONException("Invalid bar order");
+            for (int index = 0; index < bank.length(); index++) {
+                Pattern item = index == 0 ? project.patterns.get(0) : new Pattern();
+                JSONObject encoded = bank.getJSONObject(index);
+                JSONArray hits = encoded.getJSONArray("steps"), velocities = encoded.getJSONArray("velocities");
+                if (hits.length() != 16 || velocities.length() != 16) throw new JSONException("Invalid pattern");
+                for (int pad = 0; pad < 16; pad++) {
+                    item.steps[pad] = range(hits.getInt(pad), 0, 65535);
+                    JSONArray row = velocities.getJSONArray(pad);
+                    if (row.length() != 16) throw new JSONException("Invalid velocity row");
+                    for (int step = 0; step < 16; step++)
+                        item.velocities[pad][step] = (byte) range(row.getInt(step), 0, 127);
+                }
+                if (index != 0) project.patterns.add(item);
+            }
+            for (int bar = 0; bar < MAX_BARS; bar++)
+                project.patternByBar[bar] = range(order.getInt(bar), 0, bank.length() - 1);
         }
         return project;
     }
@@ -284,7 +383,9 @@ final class Project {
             Map<String, Audio.Pcm> padAudio = new HashMap<>();
             if (!project.drumsMuted) {
                 for (int pad = 0; pad < 16; pad++) {
-                    if (project.steps[pad] == 0) continue;
+                    boolean used = false;
+                    for (int bar = 0; bar < project.bars; bar++) used |= project.stepsAtBar(bar)[pad] != 0;
+                    if (!used) continue;
                     String soundId = project.pads[pad];
                     Audio.Pcm sound = padAudio.get(soundId);
                     if (sound == null) {
@@ -306,8 +407,10 @@ final class Project {
                         padAudio.put(soundId, sound);
                     }
                     for (int step = 0; step < project.bars * 16; step++) {
-                        if ((project.steps[pad] & (1 << (step % 16))) != 0) {
-                            float level = (step % 4 == 0) ? .64f : .49f;
+                        int bar = step / 16, local = step % 16;
+                        if ((project.stepsAtBar(bar)[pad] & (1 << local)) != 0) {
+                            int velocity = project.patternAt(bar).velocities[pad][local];
+                            float level = velocity == 0 ? (local % 4 == 0 ? .64f : .49f) : velocity * .0064f;
                             Audio.layer(mix, sound, Audio.stepFrame(step, project.tempo, project.swing),
                                     Audio.RATE * 2, level, level);
                         }
