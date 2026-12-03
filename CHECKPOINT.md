@@ -1,5 +1,7 @@
 # Engineering checkpoint
 
+- Current release: GPT Music Studio v0.2.1, source `b3ec992`, published APK in downloads commit `dfb199f`. The Android package is `studio.gpt.music` and the export provider is `studio.gpt.music.exports`. Previous GPT-built RICO 0.2.0 project archives can be restored in the renamed app.
+
 - Public repository [rico-music-studio-2.0](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0), branch `main`. The original README commit is preserved in history. The current checkpoint is available with `git rev-parse HEAD`.
 - API 36 Android app and ARM64 native diagnostic build locally. Version 0.1.1 adds PCM extensible WAV import and keeps healthy projects accessible when a separate project file cannot be read.
 - Offline workflow implemented for a 16-pad procedural groove, microphone/WAV intake, editing, per-project library, arrangement, autosave and WAV export. Details and test coverage are in README.md and VERIFICATION.md.
