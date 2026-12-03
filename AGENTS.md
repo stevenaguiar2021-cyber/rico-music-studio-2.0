@@ -1,4 +1,4 @@
-# RICO Music Studio
+# GPT Music Studio
 
 Scope changes to this standalone repository. Do not introduce network access or runtime dependencies without a demonstrated need. The current app needs only microphone permission.
 

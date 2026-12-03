@@ -55,7 +55,7 @@ if [[ -z "${RICO_KEYSTORE:-}" ]]; then
     RICO_KEY_ALIAS=rico-dev RICO_STORE_PASSWORD=android
 fi
 export RICO_STORE_PASSWORD
-result="${RICO_APK:-$out/rico-music-studio.apk}"
+result="${RICO_APK:-$out/gpt-music-studio.apk}"
 "$tools/apksigner" sign --ks "$key" --ks-key-alias "${RICO_KEY_ALIAS:?Set signing key alias}" \
     --ks-pass env:RICO_STORE_PASSWORD --v4-signing-enabled false --out "$work/signed.apk" "$work/aligned.apk"
 "$tools/apksigner" verify -v "$work/signed.apk"

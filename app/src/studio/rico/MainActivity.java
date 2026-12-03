@@ -259,7 +259,7 @@ public final class MainActivity extends Activity {
         });
         LinearLayout header = row();
         header.setPadding(dp(16), dp(5), dp(16), 0);
-        TextView brand = text("RICO\nMUSIC STUDIO", 17, GOLD, true);
+        TextView brand = text("GPT\nMUSIC STUDIO", 17, GOLD, true);
         brand.setLineSpacing(0, .91f);
         header.addView(brand, weight());
         header.addView(button(producer ? "Producer mode" : "Easy mode", false, () -> {
@@ -358,7 +358,7 @@ public final class MainActivity extends Activity {
             body.addView(text("Install the ARM64 edition on a compatible tablet to generate music.", 16, MUTED, false));
         } else if (ready == 3) {
             body.addView(button("Generate 6-second draft", true, this::neuralPrompt));
-            body.addView(text("Keep RICO open while generating. The finished draft appears in Sound Lab.", 15, MUTED, false));
+            body.addView(text("Keep GPT Music Studio open while generating. The finished draft appears in Sound Lab.", 15, MUTED, false));
         } else {
             body.addView(text("Download and import the three model files once (2.57 GB total). After setup, drafts run offline.", 15, MUTED, false));
         }
@@ -910,7 +910,7 @@ public final class MainActivity extends Activity {
         picker.setType(save ? "application/zip" : "*/*");
         if (save) {
             backupProjectId = project.id;
-            picker.putExtra(Intent.EXTRA_TITLE, project.name + ".rico.zip");
+            picker.putExtra(Intent.EXTRA_TITLE, project.name + ".gpt.zip");
         }
         startActivityForResult(picker, save ? SAVE_PROJECT : OPEN_PROJECT);
     }
@@ -1205,7 +1205,7 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Close", null)
                     .setNeutralButton("Copy report", (dialog, which) -> getSystemService(
                             android.content.ClipboardManager.class).setPrimaryClip(
-                            ClipData.newPlainText("RICO audio report", result))).show();
+                            ClipData.newPlainText("GPT Music Studio audio report", result))).show();
         });
     }
 
@@ -1463,11 +1463,11 @@ public final class MainActivity extends Activity {
         }, file -> {
             if (!foreground) { inform("Return to the project and choose Export again."); return; }
             if (share) {
-                Uri uri = Uri.parse("content://studio.rico.music.exports/" + file.getName());
+                Uri uri = new Uri.Builder().scheme("content").authority(getPackageName() + ".exports").appendPath(file.getName()).build();
                 Intent send = new Intent(Intent.ACTION_SEND);
                 send.setType("audio/wav");
                 send.putExtra(Intent.EXTRA_STREAM, uri);
-                send.setClipData(ClipData.newRawUri("RICO Mix.wav", uri));
+                send.setClipData(ClipData.newRawUri("GPT Music Studio Mix.wav", uri));
                 send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivity(Intent.createChooser(send, "Share WAV"));
                 inform("WAV ready to share.");

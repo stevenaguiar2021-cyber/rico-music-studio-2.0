@@ -73,10 +73,28 @@ jobs:
           adb shell wm dismiss-keyguard
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
+      - name: Check out the previous RICO app identity for coexistence verification
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 7eb60f4fd258119eaa557e3ce77782e661c99e3c
+          path: legacy-identity
+          persist-credentials: false
+      - name: Install separately signed legacy RICO on the test tablet
+        working-directory: legacy-identity
+        run: |
+          RICO_DEBUG=1 RICO_ABIS=x86_64 scripts/build-apk.sh
+          adb install build/rico-music-studio.apk
+          adb shell am start -W -n studio.rico.music/studio.rico.MainActivity
+          adb shell run-as studio.rico.music ls files/projects
+          adb shell am force-stop studio.rico.music
       - name: Exercise project storage and the offline app
         run: |
           scripts/test-android-project.sh
           python3 scripts/test-android-app.py build/rico-emulator.apk
+          adb shell pm path studio.rico.music | grep '^package:'
+          adb shell pm path studio.gpt.music | grep '^package:'
+          adb shell run-as studio.rico.music ls files/projects
+          adb shell am start -W -n studio.rico.music/studio.rico.MainActivity | grep 'Status: ok'
       - name: Generate a neural draft inside the installed offline app
         if: "!cancelled() && inputs.neural && steps.boot.outcome == 'success'"
         run: |
@@ -94,7 +112,7 @@ jobs:
         with:
           name: android-verification
           path: |
-            build/rico-music-studio.apk
+            build/gpt-music-studio.apk
             build/android-project-fixture.wav
             build/android-app-*.wav
             build/android-neural*.wav

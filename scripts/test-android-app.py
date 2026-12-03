@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install a debuggable RICO APK on a disposable Android emulator and check its UI."""
+"""Install a debuggable GPT Music Studio APK on a disposable Android emulator and check its UI."""
 import argparse
 import io
 import json
@@ -11,7 +11,7 @@ import time
 import wave
 import xml.etree.ElementTree as ET
 
-PACKAGE = "studio.rico.music"
+PACKAGE = "studio.gpt.music"
 ACTIVITY = PACKAGE + "/studio.rico.MainActivity"
 DUMP = "/sdcard/rico-test-window.xml"
 ADB = Path(os.environ.get("ANDROID_SDK_ROOT", ".")) / "platform-tools" / "adb"
@@ -145,7 +145,7 @@ def main():
     if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
         raise SystemExit("This test requires a disposable Android emulator.")
     if "package:" + PACKAGE in shell("pm", "list", "packages", "--user", "0", PACKAGE).splitlines():
-        raise SystemExit("Use a fresh emulator without an existing RICO install.")
+        raise SystemExit("Use a fresh emulator without an existing GPT Music Studio install.")
     if shell("getprop", "ro.build.version.sdk") != "36":
         raise SystemExit("This smoke test requires Android 16.")
     print(adb("install", str(args.apk), timeout=60).decode(), flush=True)

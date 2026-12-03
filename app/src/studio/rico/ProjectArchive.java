@@ -53,7 +53,7 @@ final class ProjectArchive {
         try (ZipInputStream zip = new ZipInputStream(input)) {
             ZipEntry entry = zip.getNextEntry();
             if (entry == null || !entry.getName().equals("project.json"))
-                throw new IOException("Choose a RICO project backup.");
+                throw new IOException("Choose a GPT Music Studio project backup.");
             ByteArrayOutputStream state = new ByteArrayOutputStream();
             copy(zip, state, 65536);
             Project project = Project.decode(Project.newId(), state.toString("UTF-8"));

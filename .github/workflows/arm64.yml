@@ -23,7 +23,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: arm64-probe-apk
-          path: build/rico-music-studio.apk
+          path: build/gpt-music-studio.apk
           if-no-files-found: error
           retention-days: 2
   measure:
@@ -46,7 +46,7 @@ jobs:
               --output "$RUNNER_TEMP/models/$name"
           done
       - name: Exercise packaged engine with Bionic and networking isolated
-        run: scripts/test-arm64-bionic.sh "$RUNNER_TEMP/apk/rico-music-studio.apk" "$RUNNER_TEMP/models" build/arm64-verified
+        run: scripts/test-arm64-bionic.sh "$RUNNER_TEMP/apk/gpt-music-studio.apk" "$RUNNER_TEMP/models" build/arm64-verified
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

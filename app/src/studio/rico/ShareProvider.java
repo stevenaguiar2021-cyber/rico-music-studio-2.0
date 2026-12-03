@@ -39,7 +39,7 @@ public final class ShareProvider extends ContentProvider {
             File file = file(uri);
             MatrixCursor.RowBuilder row = result.newRow();
             for (String column : columns) {
-                if (OpenableColumns.DISPLAY_NAME.equals(column)) row.add("RICO Mix.wav");
+                if (OpenableColumns.DISPLAY_NAME.equals(column)) row.add("GPT Music Studio Mix.wav");
                 else if (OpenableColumns.SIZE.equals(column)) row.add(file.length());
                 else row.add(null);
             }
