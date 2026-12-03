@@ -168,6 +168,8 @@ def main():
         raise SystemExit("Use a disposable emulator with the debuggable app installed.")
     if ui.shell("settings", "get", "global", "airplane_mode_on") != "1":
         raise SystemExit("Enable airplane mode before the offline generation test.")
+    if "package:" + ui.PACKAGE not in ui.shell("pm", "list", "packages", "--user", "0", ui.PACKAGE).splitlines():
+        ui.adb("install", "build/rico-emulator.apk", timeout=60)
     stage_models(args.models)
     ui.shell("wm", "user-rotation", "lock", "0")
     ui.shell("am", "force-stop", ui.PACKAGE)

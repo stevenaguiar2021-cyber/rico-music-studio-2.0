@@ -41,6 +41,7 @@ jobs:
           scripts/build-apk.sh
           RICO_DEBUG=1 RICO_ABIS=x86_64 RICO_APK=build/rico-emulator.apk scripts/build-apk.sh
       - name: Start accelerated Android 16
+        id: boot
         run: |
           if ! command -v pulseaudio >/dev/null || ! command -v pactl >/dev/null; then
             sudo apt-get update -qq
@@ -77,7 +78,7 @@ jobs:
           scripts/test-android-project.sh
           python3 scripts/test-android-app.py build/rico-emulator.apk
       - name: Generate a neural draft inside the installed offline app
-        if: inputs.neural
+        if: "!cancelled() && inputs.neural && steps.boot.outcome == 'success'"
         run: |
           python3 scripts/test-android-neural.py
       - name: Save Android logs
