@@ -1,0 +1,14 @@
+{
+  "environment": "Android 16 KVM emulator",
+  "abi": "x86_64",
+  "android_fingerprint": "Android/sdk_phone64_x86_64/emu64x:16/BE2A.250530.026.D1/13818094:userdebug/test-keys",
+  "seconds_tap_to_persist_poll": 168.9,
+  "engine_peak_rss_kib_observed": 1876728,
+  "model_bytes": 2567276160,
+  "seed": 2417,
+  "channels": 2,
+  "sample_rate_hz": 48000,
+  "frames": 288000,
+  "full_scale_samples": 0,
+  "sha256": "cf4a5f64979ece6e08853671e6dc65defac898f018e1f7c11f33e7972dec4e7c"
+}
