@@ -15,10 +15,12 @@ public final class AndroidProjectTest {
     private static void checkPatternWorkflow(Project.Store store) throws Exception {
         Project project = new Project(Project.newId(), "Pattern fixture");
         project.bars = 3;
-        check(Project.nearestStep(0, 120, 0) == 0 && Project.nearestStep(132, 120, 0) == 1 &&
-                Project.nearestStep(1990, 120, 0) == 0, "finger drumming quantizes to the nearest loop step");
-        check(Project.nearestStep(67, 120, 0) == 1 && Project.nearestStep(67, 120, 60) == 0,
+        check(Project.nearestStep(0, 120, 0, 1) == 0 && Project.nearestStep(132, 120, 0, 1) == 1 &&
+                Project.nearestStep(1990, 120, 0, 1) == 0, "finger drumming quantizes to the nearest loop step");
+        check(Project.nearestStep(67, 120, 0, 1) == 1 && Project.nearestStep(67, 120, 60, 1) == 0,
                 "finger drumming quantization follows the swung grid");
+        check(Project.nearestStep(132, 120, 0, 2) == 2 && Project.nearestStep(132, 120, 0, 4) == 0,
+                "eighth and quarter recording grids produce different recorded notes");
         project.steps[0] = 1;
         org.json.JSONObject legacy = new org.json.JSONObject(project.encode()).put("version", 1);
         legacy.remove("patterns");
@@ -134,6 +136,25 @@ public final class AndroidProjectTest {
             collection.add("Interrupted", out -> { throw new java.io.IOException("fixture"); });
         } catch (java.io.IOException expected) { }
         check(collection.list().size() == 1, "interrupted library writes stay unpublished");
+        java.io.ByteArrayOutputStream archive = new java.io.ByteArrayOutputStream();
+        ProjectArchive.write(store, project, archive);
+        Project.Store restoredStore = new Project.Store(new File(output, "restored"));
+        Project restored = ProjectArchive.read(restoredStore, new java.io.ByteArrayInputStream(archive.toByteArray()));
+        check(!restored.id.equals(project.id) && restored.encode().equals(project.encode()),
+                "backup preserves arrangement as a distinct project");
+        check(Arrays.equals(restoredStore.source(restored, derived).samples, original.samples),
+                "backup preserves original audio behind a derived clip");
+        java.io.ByteArrayOutputStream incomplete = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(incomplete)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("project.json"));
+            zip.write(project.encode().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        try {
+            ProjectArchive.read(restoredStore, new java.io.ByteArrayInputStream(incomplete.toByteArray()));
+            throw new AssertionError("incomplete backups must fail");
+        } catch (java.io.IOException expected) {
+            check(restoredStore.list().projects.size() == 1, "failed restore leaves existing projects intact");
+        }
         checkPatternWorkflow(store);
         try {
             Project.decode(reopened.id, new org.json.JSONObject(reopened.encode()).put("version", 999).toString());

@@ -89,6 +89,7 @@ public final class MainActivity extends Activity {
         device = new DeviceAudio(this);
         neural = new Neural(this);
         producer = getPreferences(0).getBoolean("producer", false);
+        backupProjectId = saved == null ? null : saved.getString("backupProjectId");
         pendingExport = saved == null ? null : saved.getString("pendingExport");
         try {
             String id = getPreferences(0).getString("project", "");
@@ -114,6 +115,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putString("backupProjectId", backupProjectId);
         state.putString("pendingExport", pendingExport);
     }
 
@@ -560,7 +562,12 @@ public final class MainActivity extends Activity {
             }
             body.addView(group);
         }
-        body.addView(button("Record pad performance", false, this::recordPadPerformance));
+        pair(body, button("Record pad performance", false, this::recordPadPerformance),
+                button("Snap · 1/" + (16 / project.recordGrid), false, () ->
+                        new AlertDialog.Builder(this).setTitle("Snap pad hits to")
+                                .setItems(new String[]{"Sixteenth notes", "Eighth notes", "Quarter notes"},
+                                        (dialog, choice) -> update("Recording grid changed.", () -> project.recordGrid = 1 << choice))
+                                .show()));
         LinearLayout seq = card();
         seq.addView(text("Pattern " + (project.patternByBar[editBar] + 1) + " · " + soundName(project.pads[pad]), 19, WHITE, true));
         seq.addView(button("Edit bar " + (editBar + 1), false, this::chooseBeatBar));
@@ -610,7 +617,7 @@ public final class MainActivity extends Activity {
         final int[] captured = new int[16];
         final long barMillis = Math.round(Audio.stepFrame(16, tempo, swing) * 1000.0 / Audio.RATE);
         LinearLayout pads = column();
-        TextView cue = text("Tap a pad to start one bar at " + tempo + " BPM. Hits snap to the nearest step.",
+        TextView cue = text("Tap a pad to start one bar at " + tempo + " BPM. Hits snap to 1/" + (16 / project.recordGrid) + " notes.",
                 16, WHITE, false);
         pads.addView(cue);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Record pad performance")
@@ -633,7 +640,7 @@ public final class MainActivity extends Activity {
                     clock.postAtTime(finish, start + barMillis);
                 }
                 if (time - start >= barMillis) return;
-                int step = Project.nearestStep(time - start, tempo, swing);
+                int step = Project.nearestStep(time - start, tempo, swing, project.recordGrid);
                 captured[padIndex] |= 1 << step;
                 hitPad(padIndex);
             }
@@ -757,9 +764,17 @@ public final class MainActivity extends Activity {
         card.addView(slider("Level", 0, 100, region.volume, "%",
                 value -> update("Region level changed.", () -> region.volume = value)));
         if (producer) {
+            card.addView(slider("Step offset within bar", 0, 15, region.stepOffset, "",
+                    value -> update("Region start changed.", () -> region.stepOffset = value)));
+            if (region.loop) card.addView(slider("Loop crossfade", 0, 200, region.crossfadeMs, " ms",
+                    value -> update("Loop crossfade changed.", () -> region.crossfadeMs = value)));
             card.addView(slider("Pan", -100, 100, region.pan, "",
                     value -> update("Region pan changed.", () -> region.pan = value)));
         }
+        pair(card, button(region.solo ? "Unsolo" : "Solo", region.solo,
+                        () -> update("Region solo changed.", () -> region.solo ^= true)),
+                button(region.loop ? "Stop looping" : "Loop to end", region.loop,
+                        () -> update("Region looping changed.", () -> region.loop ^= true)));
         pair(card, button(region.muted ? "Unmute" : "Mute", false,
                         () -> update("Region mix updated.", () -> region.muted ^= true)),
                 button("Duplicate", false, () -> {
@@ -771,6 +786,10 @@ public final class MainActivity extends Activity {
                     copy.volume = region.volume;
                     copy.pan = region.pan;
                     copy.muted = region.muted;
+                    copy.solo = region.solo;
+                    copy.loop = region.loop;
+                    copy.stepOffset = region.stepOffset;
+                    copy.crossfadeMs = region.crossfadeMs;
                     update("Region duplicated.", () -> project.regions.add(copy));
                 }));
         pair(card, button("Edit sound", false, () -> { selected = region.clip; go("Sound Lab"); }),
@@ -882,8 +901,46 @@ public final class MainActivity extends Activity {
         body.addView(button("Stop playback", false, this::stopAudio));
     }
 
+    private static final int SAVE_PROJECT = 80, OPEN_PROJECT = 81;
+    private String backupProjectId;
+
+    private void pickProjectArchive(boolean save) {
+        Intent picker = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType(save ? "application/zip" : "*/*");
+        if (save) {
+            backupProjectId = project.id;
+            picker.putExtra(Intent.EXTRA_TITLE, project.name + ".rico.zip");
+        }
+        startActivityForResult(picker, save ? SAVE_PROJECT : OPEN_PROJECT);
+    }
+
+    private void readWriteBackup(int request, Uri uri) {
+        if (request == SAVE_PROJECT) {
+            String id = backupProjectId;
+            backupProjectId = null;
+            if (id == null || !Project.validId(id)) { inform("Choose the project and start backup again."); return; }
+            task("Backing up project and original audio…", () -> {
+                try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new IOException("Cannot write the selected backup.");
+                    ProjectArchive.write(store, store.load(id), out);
+                }
+                return true;
+            }, done -> inform("Editable project backup saved."));
+        } else {
+            task("Checking project backup…", () -> {
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IOException("Cannot read the selected backup.");
+                    return ProjectArchive.read(store, in);
+                }
+            }, restored -> { open(restored); route = "Home"; inform("Backup restored as a separate project."); });
+        }
+    }
+
     private void projects() {
         heading("My Projects", "Projects save as you work.");
+        if (project != null) body.addView(button("Back up current project", false, () -> pickProjectArchive(true)));
+        body.addView(button("Restore a project backup", false, () -> pickProjectArchive(false)));
         body.addView(button("New project", true, () -> nameDialog("New project", "", value -> {
             try {
                 create(value);
@@ -1212,6 +1269,11 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == SAVE_PROJECT || request == OPEN_PROJECT) {
+            if (result == RESULT_OK && data != null && data.getData() != null) readWriteBackup(request, data.getData());
+            else backupProjectId = null;
+            return;
+        }
         if (request >= MODEL_IMPORT && request < MODEL_IMPORT + Neural.MODELS.length) {
             if (result != RESULT_OK || data == null || data.getData() == null || project == null) return;
             NeuralModel model = Neural.MODELS[request - MODEL_IMPORT];
