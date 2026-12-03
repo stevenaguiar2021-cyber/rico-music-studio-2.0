@@ -2,6 +2,12 @@
 
 Tool check: Linux x86-64 Cloud workspace, Xeon Platinum 8573C, effective CPU quota of 2, 8 GiB cgroup memory ceiling, no /dev/kvm and no connected Samsung tablet. Build toolchain was Temurin 21.0.9+10, Android platform 36 r2, Build Tools 36.0.0, NDK 28.2.13676358, and CMake 3.31.10 for ACE-Step. Tool archives were checked against Android's repository metadata or the publisher's SHA-256.
 
+## Version 0.2.0 integrated ARM64 preview
+
+Local Linux x86-64, JDK 21, Android API 36, NDK r28c. `scripts/test-core.sh` passed 146 audio assertions, independently parsed MIDI timing, velocity and duration, and validated model import, invalid digests, interruption and cancellation. `scripts/build-apk.sh` completed v3 signing and 16 KiB alignment verification. The extracted ARM64 engine requests Android linker64 and has 16 KiB aligned LOAD segments.
+
+The signed APK from the public downloads commit was compared with the local copy using `cmp` and `apksigner verify --print-certs`. SHA-256 is `2830f6287c17d4df59edf65c9df81df6032cb0f22cb14a840b1462245e160a50`. The certificate matches v0.1.1. [Download and installation instructions](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/releases/tag/v0.2.0)
+
 ## Version 0.1.1 on GitHub
 
 The free Ubuntu runner booted an accelerated Android 16 x86-64 emulator. [Verification run](https://github.com/stevenaguiar2021-cyber/rico-music-studio-2.0/actions/runs/46793576916)
