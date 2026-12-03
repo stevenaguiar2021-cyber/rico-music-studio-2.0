@@ -39,37 +39,31 @@ def verify_model(path, size, checksum):
 
 
 def stage_models(model_dir):
-    # Seed the two largest weights in the same private directory as the importer
-    # to conserve guest disk. Exercise the actual Android picker for the decoder.
-    ui.shell("run-as", ui.PACKAGE, "mkdir", "-p", "files/models")
+    titles = ["Music model", "Text encoder", "Audio decoder"]
     with tempfile.TemporaryDirectory() as temp:
-        for name, (size, checksum) in models.items():
+        for (name, (size, checksum)), title in zip(models.items(), titles):
             path = (model_dir or Path(temp)) / name
             if model_dir is None:
                 subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
                                 "--retry", "3", "--max-time", "420", MODEL_BASE + name,
                                 "--output", str(path)], check=True)
             verify_model(path, size, checksum)
-            if name == "vae-BF16.gguf":
-                ui.adb("push", str(path), "/sdcard/Download/decoder.gguf", timeout=180)
-            else:
-                with path.open("rb") as stream:
-                    # exec-in preserves arbitrary binary input, and run-as writes as the app UID.
-                    subprocess.run([str(ui.ADB), "exec-in", "run-as", ui.PACKAGE,
-                                    "sh", "-c", f"'cat > files/models/{name}'"],
-                                   stdin=stream, check=True, timeout=240)
-                stored = ui.shell("run-as", ui.PACKAGE, "stat", "-c", "%s", "files/models/" + name)
-                if int(stored) != size:
-                    raise AssertionError(f"Incomplete Android write for {name}")
+            document = "rico-weight.gguf"
+            ui.adb("push", str(path), "/sdcard/Download/" + document, timeout=240)
+            select_file(title, document)
+            ui.wait_for(title + " verified and installed.")
+            stored = ui.shell("run-as", ui.PACKAGE, "stat", "-c", "%s", "files/models/" + name)
+            if int(stored) != size:
+                raise AssertionError("Incomplete model import")
+            ui.shell("rm", "/sdcard/Download/" + document)
             if model_dir is None:
                 path.unlink()
 
 
-def select_decoder(filename):
+def select_file(title, filename):
     ui.tap("Manage models")
-    ui.tap("Audio decoder")
+    ui.tap(title)
     ui.tap("Import file")
-    # DocumentsUI opens the last visited folder, or Recents on a fresh installation.
     labels = {node.get("text") for node in ui.screen().iter("node")}
     if filename not in labels:
         ui.tap("Show roots")
@@ -170,27 +164,17 @@ def main():
         raise SystemExit("Enable airplane mode before the offline generation test.")
     if "package:" + ui.PACKAGE not in ui.shell("pm", "list", "packages", "--user", "0", ui.PACKAGE).splitlines():
         ui.adb("install", "build/rico-emulator.apk", timeout=60)
-    stage_models(args.models)
     ui.shell("wm", "user-rotation", "lock", "0")
     ui.shell("am", "force-stop", ui.PACKAGE)
     ui.launch()
     ui.tap("Create Music")
     ui.tap("On-device neural music")
     ui.shell("touch", "/sdcard/Download/invalid.gguf")
-    select_decoder("invalid.gguf")
+    select_file("Audio decoder", "invalid.gguf")
     ui.wait_for("File verification failed. Select the downloaded vae-BF16.gguf.")
     if "vae-BF16.gguf" in ui.shell("run-as", ui.PACKAGE, "ls", "files/models").splitlines():
         raise AssertionError("The importer accepted a truncated weight")
-    select_decoder("decoder.gguf")
-    # Reopen the neural screen after the asynchronous model import has finished.
-    decoder = "files/models/vae-BF16.gguf"
-    deadline = time.monotonic() + 150
-    while time.monotonic() < deadline:
-        if ui.shell("run-as", ui.PACKAGE, "ls", "files/models").splitlines().count("vae-BF16.gguf"):
-            break
-        time.sleep(1)
-    else:
-        raise AssertionError(f"Model importer did not publish {decoder}")
+    stage_models(args.models)
     ui.shell("am", "force-stop", ui.PACKAGE)
     ui.launch()
     ui.tap("Create Music")

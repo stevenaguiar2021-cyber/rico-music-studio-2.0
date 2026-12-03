@@ -183,6 +183,20 @@ def main():
     if exported != preview:
         raise AssertionError("The document-picker export differs from the reopened project's preview")
     print("Android 16 launch, groove preview, cold reopen, and document export passed.", flush=True)
+    tap("Save FLAC")
+    tap("Save")
+    wait_for("FLAC saved.")
+    files = shell("find", "/storage/emulated/0", "-type", "f", "-name", "'First Session.flac'").splitlines()
+    if len(files) != 1:
+        raise AssertionError("Expected one exported FLAC document")
+    destination = Path("build/android-app-export.flac")
+    adb("pull", files[0], str(destination))
+    decoded = subprocess.check_output(["flac", "--silent", "--decode", "--force-raw-format",
+                                       "--endian=little", "--sign=signed", "--stdout", str(destination)])
+    with wave.open(io.BytesIO(exported), "rb") as wav:
+        if decoded != wav.readframes(wav.getnframes()):
+            raise AssertionError("The installed app's FLAC differs from its PCM mix")
+    print("Installed app FLAC export independently decoded bit-for-bit.", flush=True)
     check_recording()
     check_landscape()
 

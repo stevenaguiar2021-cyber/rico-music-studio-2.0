@@ -24,6 +24,3 @@ trap '"$adb" shell rm -rf "$device_dir"; rm -rf "$work"' EXIT
 "$adb" push "$work/dex/classes.dex" "$device_dir/test.dex"
 "$adb" shell dalvikvm -cp "$device_dir/test.dex" studio.rico.AndroidProjectTest "$device_dir"
 "$adb" pull "$device_dir/android-mix.wav" build/android-project-fixture.wav
-# MediaCodec and SystemClock require native Android framework registration.
-"$adb" shell chmod 444 "$device_dir/test.dex"
-"$adb" shell "CLASSPATH=$device_dir/test.dex app_process /system/bin studio.rico.FinishingFlacTest $device_dir"
