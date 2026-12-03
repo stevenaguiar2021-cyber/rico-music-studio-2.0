@@ -1,0 +1,14 @@
+{
+  "exit_code": 0,
+  "wall_seconds": 79.459,
+  "max_rss_kib_linux": 1870304,
+  "model_bytes": 2567276160,
+  "rate": 48000,
+  "channels": 2,
+  "duration_seconds": 6.0,
+  "peak_pcm16": 32767,
+  "at_full_scale": 7,
+  "environment": "Linux ARM64 with Android API 28 Bionic in an offline chroot",
+  "kernel": "7.0.0-1020-azure",
+  "waveform_sha256": "69b10dba0a2a917307ef5ac2df53795b381e41983186fef225f9cd6bd136fbb2"
+}
