@@ -55,7 +55,7 @@ jobs:
           pactl set-default-source rico_ci.monitor
           sudo chown "$(id -u)" /dev/kvm
           "$ANDROID_SDK_ROOT/emulator/emulator" -accel-check
-          vm_options=(-memory 3072 -cores 2)
+          vm_options=(-memory 6144 -cores 4)
           if [[ "${{ inputs.neural }}" == 'true' ]]; then
             echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/rico-ci.avd/config.ini"
             vm_options=(-memory 7168 -cores 4)
